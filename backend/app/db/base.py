@@ -26,8 +26,11 @@ def _build_engine() -> AsyncEngine:
         kwargs["connect_args"] = {"check_same_thread": False}
     else:
         kwargs["pool_pre_ping"] = True
+        kwargs["pool_recycle"] = 300
         kwargs["pool_size"] = 10
         kwargs["max_overflow"] = 20
+        if settings.database_requires_ssl:
+            kwargs["connect_args"] = {"ssl": "require"}
     return create_async_engine(url, **kwargs)
 
 

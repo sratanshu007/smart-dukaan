@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -97,10 +98,28 @@ class Settings(BaseSettings):
     def normalized_database_url(self) -> str:
         url = self.database_url.strip()
         if url.startswith("postgres://"):
-            return "postgresql+asyncpg://" + url[len("postgres://") :]
-        if url.startswith("postgresql://"):
-            return "postgresql+asyncpg://" + url[len("postgresql://") :]
+            url = "postgresql+asyncpg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+
+        if url.startswith("postgresql+asyncpg://"):
+            parts = urlsplit(url)
+            if parts.query:
+                kept = [
+                    (k, v)
+                    for k, v in parse_qsl(parts.query, keep_blank_values=True)
+                    if k.lower() not in {"sslmode", "channel_binding"}
+                ]
+                url = urlunsplit(
+                    (parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment)
+                )
         return url
+
+    @property
+    def database_requires_ssl(self) -> bool:
+        parts = urlsplit(self.database_url.strip())
+        params = {k.lower(): v.lower() for k, v in parse_qsl(parts.query)}
+        return params.get("sslmode") in {"require", "verify-ca", "verify-full"}
 
     @property
     def normalized_public_base_url(self) -> str:

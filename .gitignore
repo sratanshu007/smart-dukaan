@@ -9,6 +9,7 @@ __pycache__/
 
 # Environment
 .env
+frontend/.env
 
 # Frontend
 frontend/node_modules/

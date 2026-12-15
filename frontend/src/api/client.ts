@@ -1,4 +1,5 @@
 const TOKEN_KEY = "smart_dukaan_jwt";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -25,7 +26,8 @@ export async function apiRequest<T>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetch(path, { ...options, headers });
+  const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
+  const res = await fetch(url, { ...options, headers });
   if (res.status === 401) {
     clearToken();
     window.dispatchEvent(new Event("sd-unauthorized"));
@@ -39,7 +41,11 @@ export async function apiRequest<T>(
 }
 
 export function wsUrl(path: string): string {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   const token = encodeURIComponent(getToken() || "");
+  if (API_BASE) {
+    const wsBase = API_BASE.replace(/^https:\/\//, "wss://").replace(/^http:\/\//, "ws://");
+    return `${wsBase}${path}?token=${token}`;
+  }
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}${path}?token=${token}`;
 }

@@ -94,14 +94,18 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         assert len(notif_test.json()["deliveries"]) >= 1
         assert notif_test.json()["deliveries"][0]["status"] == "pending"
 
-    # 9. Render DATABASE_URL and RENDER_EXTERNAL_URL normalization
-    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@dpg-123:5432/smartdukaan")
+    # 9. Cloud PostgreSQL (Neon/libpq) URL & sslmode/channel_binding + RENDER_EXTERNAL_URL normalization
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "postgresql://user:pass@ep-green.neon.tech/neondb?sslmode=require&channel_binding=require",
+    )
     monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:8000")
-    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://smart-dukaan.onrender.com")
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://smart-dukaan-qi81.onrender.com")
     get_settings.cache_clear()
     s = get_settings()
-    assert s.normalized_database_url == "postgresql+asyncpg://user:pass@dpg-123:5432/smartdukaan"
-    assert s.normalized_public_base_url == "https://smart-dukaan.onrender.com"
-    assert s.ws_public_base_url == "wss://smart-dukaan.onrender.com"
+    assert s.normalized_database_url == "postgresql+asyncpg://user:pass@ep-green.neon.tech/neondb"
+    assert s.database_requires_ssl is True
+    assert s.normalized_public_base_url == "https://smart-dukaan-qi81.onrender.com"
+    assert s.ws_public_base_url == "wss://smart-dukaan-qi81.onrender.com"
 
     get_settings.cache_clear()
