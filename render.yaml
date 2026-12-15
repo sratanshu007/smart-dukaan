@@ -1,0 +1,68 @@
+databases:
+  - name: smart-dukaan-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: 16
+
+services:
+  - type: keyvalue
+    name: smart-dukaan-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
+  - type: web
+    name: smart-dukaan-voice-agent
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    region: singapore
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ALLOW_UNSIGNED_DEV_WEBHOOKS
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: smart-dukaan-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: smart-dukaan-redis
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_LIVE_MODEL
+        value: gemini-4-live
+      - key: GEMINI_VOICE_NAME
+        value: Kore
+      - key: PLIVO_AUTH_ID
+        sync: false
+      - key: PLIVO_AUTH_TOKEN
+        sync: false
+      - key: PLIVO_PHONE_NUMBER
+        sync: false
+      - key: PLIVO_STREAM_CONTENT_TYPE
+        value: audio/x-l16;rate=16000
+      - key: MANAGER_PHONE_NUMBER
+        sync: false
+      - key: OWNER_PHONE_NUMBER
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: MSG91_AUTH_KEY
+        sync: false
+      - key: MSG91_DLT_TEMPLATE_ID
+        sync: false

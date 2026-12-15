@@ -20,7 +20,7 @@ class Base(DeclarativeBase):
 
 def _build_engine() -> AsyncEngine:
     settings = get_settings()
-    url = settings.database_url
+    url = settings.normalized_database_url
     kwargs: dict = {"echo": False, "future": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
@@ -51,4 +51,7 @@ async def init_db() -> None:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
-    logger.info("Database schema verified (%s)", get_settings().database_url.split("://")[0])
+    logger.info(
+        "Database schema verified (%s)",
+        get_settings().normalized_database_url.split("://")[0],
+    )

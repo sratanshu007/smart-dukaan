@@ -94,4 +94,14 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         assert len(notif_test.json()["deliveries"]) >= 1
         assert notif_test.json()["deliveries"][0]["status"] == "pending"
 
+    # 9. Render DATABASE_URL and RENDER_EXTERNAL_URL normalization
+    monkeypatch.setenv("DATABASE_URL", "postgres://user:pass@dpg-123:5432/smartdukaan")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "http://localhost:8000")
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://smart-dukaan.onrender.com")
+    get_settings.cache_clear()
+    s = get_settings()
+    assert s.normalized_database_url == "postgresql+asyncpg://user:pass@dpg-123:5432/smartdukaan"
+    assert s.normalized_public_base_url == "https://smart-dukaan.onrender.com"
+    assert s.ws_public_base_url == "wss://smart-dukaan.onrender.com"
+
     get_settings.cache_clear()

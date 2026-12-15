@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     host: str = Field(default="0.0.0.0", alias="HOST")
     port: int = Field(default=8000, alias="PORT")
     public_base_url: str = Field(default="http://localhost:8000", alias="PUBLIC_BASE_URL")
+    render_external_url: str = Field(default="", alias="RENDER_EXTERNAL_URL")
 
     # Security & Admin Auth
     jwt_secret_key: str = Field(
@@ -93,8 +94,20 @@ class Settings(BaseSettings):
     )
 
     @property
+    def normalized_database_url(self) -> str:
+        url = self.database_url.strip()
+        if url.startswith("postgres://"):
+            return "postgresql+asyncpg://" + url[len("postgres://") :]
+        if url.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + url[len("postgresql://") :]
+        return url
+
+    @property
     def normalized_public_base_url(self) -> str:
-        return self.public_base_url.rstrip("/")
+        base = self.public_base_url.rstrip("/")
+        if base in {"", "http://localhost:8000"} and self.render_external_url:
+            return self.render_external_url.rstrip("/")
+        return base
 
     @property
     def ws_public_base_url(self) -> str:

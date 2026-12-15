@@ -230,7 +230,7 @@ async def get_system_status(
     )
     db_backend = (
         "postgresql"
-        if settings.database_url.startswith("postgresql")
+        if settings.normalized_database_url.startswith("postgresql")
         else "sqlite_local_fallback"
     )
     return {
