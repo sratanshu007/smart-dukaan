@@ -1,0 +1,115 @@
+from functools import lru_cache
+from pathlib import Path
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+ROOT_DIR = Path(__file__).resolve().parents[3]
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables or .env file."""
+
+    model_config = SettingsConfigDict(
+        env_file=(str(ROOT_DIR / ".env"), str(BACKEND_DIR / ".env")),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # App & Network
+    app_name: str = Field(default="Smart Dukaan AI Voice Care", alias="APP_NAME")
+    app_env: str = Field(default="development", alias="APP_ENV")
+    host: str = Field(default="0.0.0.0", alias="HOST")
+    port: int = Field(default=8000, alias="PORT")
+    public_base_url: str = Field(default="http://localhost:8000", alias="PUBLIC_BASE_URL")
+
+    # Security & Admin Auth
+    jwt_secret_key: str = Field(
+        default="smart-dukaan-dev-secret-change-in-prod", alias="JWT_SECRET_KEY"
+    )
+    access_token_expire_minutes: int = Field(default=720, alias="ACCESS_TOKEN_EXPIRE_MINUTES")
+    admin_username: str = Field(default="admin", alias="ADMIN_USERNAME")
+    admin_password: str = Field(default="SmartDukaan@2026", alias="ADMIN_PASSWORD")
+    allow_unsigned_dev_webhooks: bool = Field(
+        default=False, alias="ALLOW_UNSIGNED_DEV_WEBHOOKS"
+    )
+
+    # Database & Redis
+    database_url: str = Field(
+        default=f"sqlite+aiosqlite:///{(BACKEND_DIR / 'smart_dukaan.db').as_posix()}",
+        alias="DATABASE_URL",
+    )
+    redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
+
+    # Google Gemini Live API
+    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
+    gemini_live_model: str = Field(default="gemini-4-live", alias="GEMINI_LIVE_MODEL")
+    gemini_api_version: str = Field(default="v1beta", alias="GEMINI_API_VERSION")
+    gemini_voice_name: str = Field(default="Kore", alias="GEMINI_VOICE_NAME")
+    gemini_summary_model: str = Field(
+        default="gemini-2.5-flash", alias="GEMINI_SUMMARY_MODEL"
+    )
+
+    # Plivo Telephony (India Account Anchored in Mumbai Region)
+    plivo_auth_id: str = Field(default="", alias="PLIVO_AUTH_ID")
+    plivo_auth_token: str = Field(default="", alias="PLIVO_AUTH_TOKEN")
+    plivo_phone_number: str = Field(default="", alias="PLIVO_PHONE_NUMBER")
+    plivo_stream_content_type: str = Field(
+        default="audio/x-l16;rate=16000", alias="PLIVO_STREAM_CONTENT_TYPE"
+    )
+    plivo_l16_endianness: str = Field(default="little", alias="PLIVO_L16_ENDIANNESS")
+    manager_phone_number: str = Field(default="", alias="MANAGER_PHONE_NUMBER")
+    owner_phone_number: str = Field(default="", alias="OWNER_PHONE_NUMBER")
+
+    # Owner Notifications: WhatsApp Cloud API (Meta Graph v21.0)
+    whatsapp_access_token: str = Field(default="", alias="WHATSAPP_ACCESS_TOKEN")
+    whatsapp_phone_number_id: str = Field(default="", alias="WHATSAPP_PHONE_NUMBER_ID")
+    whatsapp_api_version: str = Field(default="v21.0", alias="WHATSAPP_API_VERSION")
+    whatsapp_template_name: str = Field(default="", alias="WHATSAPP_TEMPLATE_NAME")
+
+    # Owner Notifications: India DLT SMS
+    sms_provider: str = Field(default="msg91", alias="SMS_PROVIDER")
+    msg91_auth_key: str = Field(default="", alias="MSG91_AUTH_KEY")
+    msg91_dlt_template_id: str = Field(default="", alias="MSG91_DLT_TEMPLATE_ID")
+    msg91_sender_id: str = Field(default="SMRTDU", alias="MSG91_SENDER_ID")
+    plivo_sms_sender_id: str = Field(default="", alias="PLIVO_SMS_SENDER_ID")
+
+    # Store Defaults
+    store_name: str = Field(default="Smart Dukaan", alias="STORE_NAME")
+    store_address: str = Field(
+        default="Shop No. 14, Ground Floor, Electronics Plaza, Sector 18, Noida, Uttar Pradesh 201301",
+        alias="STORE_ADDRESS",
+    )
+    store_opening_hours: str = Field(
+        default="Monday to Sunday, 10:00 AM to 9:00 PM IST",
+        alias="STORE_OPENING_HOURS",
+    )
+    store_support_email: str = Field(
+        default="support@smartdukaan.in", alias="STORE_SUPPORT_EMAIL"
+    )
+    recording_notice_enabled: bool = Field(
+        default=True, alias="RECORDING_NOTICE_ENABLED"
+    )
+
+    @property
+    def normalized_public_base_url(self) -> str:
+        return self.public_base_url.rstrip("/")
+
+    @property
+    def ws_public_base_url(self) -> str:
+        base = self.normalized_public_base_url
+        if base.startswith("https://"):
+            return "wss://" + base[len("https://") :]
+        if base.startswith("http://"):
+            return "ws://" + base[len("http://") :]
+        return base
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() == "production"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,97 @@
+from fastapi.testclient import TestClient
+
+from app.core.config import get_settings
+from app.main import app
+
+
+def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
+    monkeypatch.setenv("ADMIN_USERNAME", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", "SmartDukaan@2026")
+    get_settings.cache_clear()
+
+    with TestClient(app) as client:
+        # 1. Public health check
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "ok"
+
+        # 2. Admin routes reject unauthenticated access
+        assert client.get("/api/admin/dashboard").status_code == 401
+
+        # 3. Login works and issues JWT
+        login = client.post(
+            "/api/auth/login",
+            json={"username": "admin", "password": "SmartDukaan@2026"},
+        )
+        assert login.status_code == 200
+        token = login.json()["access_token"]
+        auth = {"Authorization": f"Bearer {token}"}
+
+        # 4. Built React SPA is served on root /
+        spa = client.get("/")
+        assert spa.status_code == 200
+        assert "Smart Dukaan" in spa.text
+
+        # 5. Dashboard & Status
+        dash = client.get("/api/admin/dashboard", headers=auth)
+        assert dash.status_code == 200
+        assert dash.json()["metrics"]["total_products"] >= 50
+
+        st = client.get("/api/admin/status", headers=auth)
+        assert st.status_code == 200
+        assert "gemini" in st.json() and "plivo" in st.json()
+
+        # 6. Product CRUD recalculates discounted INR price accurately
+        created = client.post(
+            "/api/admin/products",
+            headers=auth,
+            json={
+                "sku": "SD-TEST-999",
+                "name": "Test Smart Speaker",
+                "brand": "JBL",
+                "model": "Test-01",
+                "category": "Accessories",
+                "price_inr": 10000,
+                "discount_percent": 15,
+                "discount_label": "15% Launch Deal",
+                "stock_quantity": 5,
+            },
+        )
+        assert created.status_code == 200
+        pid = created.json()["product"]["id"]
+        assert created.json()["product"]["selling_price_inr"] == 8500.0
+
+        updated = client.patch(
+            f"/api/admin/products/{pid}",
+            headers=auth,
+            json={"discount_percent": 20},
+        )
+        assert updated.status_code == 200
+        assert updated.json()["product"]["selling_price_inr"] == 8000.0
+
+        deleted = client.delete(f"/api/admin/products/{pid}", headers=auth)
+        assert deleted.status_code == 200
+
+        # 7. Store & AI settings update
+        settings_upd = client.patch(
+            "/api/admin/settings",
+            headers=auth,
+            json={"manager_available": False, "gemini_voice": "Aoede"},
+        )
+        assert settings_upd.status_code == 200
+        assert settings_upd.json()["settings"]["gemini_voice"] == "Aoede"
+
+        # Restore manager_available=True
+        client.patch(
+            "/api/admin/settings",
+            headers=auth,
+            json={"manager_available": True, "gemini_voice": "Kore"},
+        )
+
+        # 8. Test notification pipeline cleanly records pending when external keys absent
+        notif_test = client.post("/api/admin/notifications/test", headers=auth)
+        assert notif_test.status_code == 200
+        assert len(notif_test.json()["deliveries"]) >= 1
+        assert notif_test.json()["deliveries"][0]["status"] == "pending"
+
+    get_settings.cache_clear()

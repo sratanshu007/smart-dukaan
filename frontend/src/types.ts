@@ -1,0 +1,178 @@
+export interface CallSession {
+  id: number;
+  call_uuid: string;
+  stream_id: string | null;
+  caller_number: string;
+  called_number: string;
+  direction: string;
+  status: string;
+  detected_language: string;
+  recording_consent_announced: boolean;
+  started_at: string | null;
+  answered_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number;
+  hangup_cause: string | null;
+  transfer_status: string | null;
+  transfer_target: string | null;
+  ai_summary: string | null;
+  customer_sentiment: string | null;
+  tool_calls_count: number;
+  gemini_model_used: string;
+  error_message: string | null;
+}
+
+export interface TranscriptTurn {
+  id: number;
+  speaker: "caller" | "assistant" | "tool" | "system";
+  text: string;
+  tool_name: string | null;
+  tool_payload: Record<string, unknown> | null;
+  timestamp: string | null;
+}
+
+export interface NotificationDelivery {
+  id: number;
+  enquiry_id: number | null;
+  callback_id: number | null;
+  channel: "whatsapp" | "sms";
+  provider: string;
+  recipient: string;
+  message_body: string;
+  status: "pending" | "queued" | "sent" | "failed";
+  attempts: number;
+  provider_message_id: string | null;
+  last_error: string | null;
+  sent_at: string | null;
+  created_at: string | null;
+}
+
+export interface CustomerEnquiry {
+  id: number;
+  enquiry_code: string;
+  call_session_id: number | null;
+  customer_name: string;
+  phone_number: string;
+  product_interested: string;
+  budget_inr: number | null;
+  budget_formatted: string | null;
+  quantity: number;
+  requirement: string;
+  ai_summary: string;
+  action_required: string;
+  callback_requested: boolean;
+  status: string;
+  created_at: string | null;
+  notifications?: NotificationDelivery[];
+}
+
+export interface CallbackRequest {
+  id: number;
+  enquiry_id: number | null;
+  call_session_id: number | null;
+  customer_name: string;
+  phone_number: string;
+  reason: string;
+  preferred_time: string;
+  priority: string;
+  assigned_manager_phone: string;
+  transfer_attempted: boolean;
+  transfer_result: string | null;
+  status: string;
+  notes: string;
+  created_at: string | null;
+}
+
+export interface Product {
+  id: number;
+  sku: string;
+  name: string;
+  brand: string;
+  model: string;
+  category: string;
+  mrp_inr: number;
+  discount_percent: number;
+  discount_label: string;
+  selling_price_inr: number;
+  selling_price_formatted: string;
+  mrp_formatted: string;
+  savings_formatted: string;
+  stock_quantity: number;
+  in_stock: boolean;
+  stock_status: string;
+  specifications: Record<string, string>;
+  description: string;
+  warranty: string;
+  highlights: string[];
+  is_demo_data: boolean;
+}
+
+export interface StoreSettings {
+  store_name: string;
+  address: string;
+  opening_hours: string;
+  support_email: string;
+  greeting_text: string;
+  system_prompt_extra: string;
+  recording_notice_enabled: boolean;
+  recording_notice_text: string;
+  gemini_model: string;
+  gemini_voice: string;
+  manager_name: string;
+  manager_phone: string;
+  manager_available: boolean;
+  owner_phone: string;
+  whatsapp_enabled: boolean;
+  sms_enabled: boolean;
+  language_mode: string;
+  updated_at: string | null;
+}
+
+export interface SystemStatus {
+  database: { backend: string; connected: boolean };
+  redis: { connected: boolean; mode: string };
+  gemini: {
+    configured: boolean;
+    connected: boolean;
+    model: string;
+    status: string;
+    message: string;
+    available_live_candidates?: string[];
+  };
+  plivo: {
+    configured: boolean;
+    connected: boolean;
+    status: string;
+    account_name?: string;
+    number_verified?: boolean;
+    message: string;
+    compliance: {
+      plivo_credentials_set: boolean;
+      plivo_number_configured: boolean;
+      plivo_number: string | null;
+      https_webhook_url_ready: boolean;
+      public_base_url: string;
+      signature_verification_enforced: boolean;
+      number_series_warning: string | null;
+      india_requirements: Array<{
+        code: string;
+        title: string;
+        detail: string;
+        requires_manual_verification: boolean;
+      }>;
+    };
+  };
+  notifications: {
+    whatsapp_configured: boolean;
+    sms_provider: string;
+    msg91_configured: boolean;
+    plivo_sms_configured: boolean;
+    owner_phone_set: boolean;
+  };
+  audio_bridge: {
+    plivo_stream_content_type: string;
+    plivo_l16_endianness: string;
+    gemini_input_format: string;
+    gemini_output_format: string;
+  };
+}

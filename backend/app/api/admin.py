@@ -1,0 +1,726 @@
+import asyncio
+from datetime import datetime, timezone
+from decimal import Decimal
+import json
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_admin
+from app.core.config import get_settings
+from app.core.redis_client import state_store
+from app.core.security import decode_access_token
+from app.db.base import get_db
+from app.db.models import (
+    AdminUser,
+    CallbackRequest,
+    CallSession,
+    CallTranscriptTurn,
+    CustomerEnquiry,
+    NotificationDelivery,
+    Product,
+    StoreSetting,
+)
+from app.services.catalogue import format_inr, search_products_db, serialize_product
+from app.services.notifications import (
+    attempt_delivery,
+    enqueue_and_dispatch_owner_notifications,
+)
+from app.services.plivo_service import probe_plivo_connection
+from app.voice.call_bridge import PlivoGeminiCallBridge
+from app.voice.gemini_live import (
+    SUPPORTED_LIVE_MODELS,
+    SUPPORTED_VOICES,
+    probe_gemini_connection,
+)
+
+router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+# ---------------------------------------------------------------------------
+# Pydantic Schemas
+# ---------------------------------------------------------------------------
+class ProductCreate(BaseModel):
+    sku: str = Field(min_length=2, max_length=48)
+    name: str = Field(min_length=2, max_length=200)
+    brand: str = Field(min_length=1, max_length=100)
+    model: str = Field(min_length=1, max_length=120)
+    category: str = Field(min_length=2, max_length=80)
+    price_inr: float = Field(gt=0)
+    discount_percent: float = Field(default=0, ge=0, le=95)
+    discount_label: str = ""
+    stock_quantity: int = Field(default=0, ge=0)
+    specifications: dict[str, Any] = Field(default_factory=dict)
+    description: str = ""
+    warranty: str = "1 Year Manufacturer Warranty"
+    highlights: list[str] = Field(default_factory=list)
+
+
+class ProductUpdate(BaseModel):
+    name: str | None = None
+    brand: str | None = None
+    model: str | None = None
+    category: str | None = None
+    price_inr: float | None = Field(default=None, gt=0)
+    discount_percent: float | None = Field(default=None, ge=0, le=95)
+    discount_label: str | None = None
+    stock_quantity: int | None = Field(default=None, ge=0)
+    in_stock: bool | None = None
+    specifications: dict[str, Any] | None = None
+    description: str | None = None
+    warranty: str | None = None
+    highlights: list[str] | None = None
+    is_active: bool | None = None
+
+
+class StoreSettingUpdate(BaseModel):
+    store_name: str | None = None
+    address: str | None = None
+    opening_hours: str | None = None
+    support_email: str | None = None
+    greeting_text: str | None = None
+    system_prompt_extra: str | None = None
+    recording_notice_enabled: bool | None = None
+    recording_notice_text: str | None = None
+    gemini_model: str | None = None
+    gemini_voice: str | None = None
+    manager_name: str | None = None
+    manager_phone: str | None = None
+    manager_available: bool | None = None
+    owner_phone: str | None = None
+    whatsapp_enabled: bool | None = None
+    sms_enabled: bool | None = None
+    language_mode: str | None = None
+
+
+class EnquiryStatusUpdate(BaseModel):
+    status: str
+    action_required: str | None = None
+
+
+class CallbackStatusUpdate(BaseModel):
+    status: str
+    notes: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# Serializers
+# ---------------------------------------------------------------------------
+def _ser_call(c: CallSession) -> dict[str, Any]:
+    return {
+        "id": c.id,
+        "call_uuid": c.call_uuid,
+        "stream_id": c.stream_id,
+        "caller_number": c.caller_number,
+        "called_number": c.called_number,
+        "direction": c.direction,
+        "status": c.status,
+        "detected_language": c.detected_language,
+        "recording_consent_announced": c.recording_consent_announced,
+        "started_at": c.started_at.isoformat() if c.started_at else None,
+        "answered_at": c.answered_at.isoformat() if c.answered_at else None,
+        "ended_at": c.ended_at.isoformat() if c.ended_at else None,
+        "duration_seconds": c.duration_seconds,
+        "hangup_cause": c.hangup_cause,
+        "transfer_status": c.transfer_status,
+        "transfer_target": c.transfer_target,
+        "ai_summary": c.ai_summary,
+        "customer_sentiment": c.customer_sentiment,
+        "tool_calls_count": c.tool_calls_count,
+        "gemini_model_used": c.gemini_model_used,
+        "error_message": c.error_message,
+    }
+
+
+def _ser_enquiry(e: CustomerEnquiry) -> dict[str, Any]:
+    return {
+        "id": e.id,
+        "enquiry_code": e.enquiry_code,
+        "call_session_id": e.call_session_id,
+        "customer_name": e.customer_name,
+        "phone_number": e.phone_number,
+        "product_interested": e.product_interested,
+        "product_id": e.product_id,
+        "budget_inr": float(e.budget_inr) if e.budget_inr is not None else None,
+        "budget_formatted": format_inr(e.budget_inr) if e.budget_inr is not None else None,
+        "quantity": e.quantity,
+        "requirement": e.requirement,
+        "ai_summary": e.ai_summary,
+        "action_required": e.action_required,
+        "callback_requested": e.callback_requested,
+        "status": e.status,
+        "created_at": e.created_at.isoformat() if e.created_at else None,
+    }
+
+
+def _ser_callback(cb: CallbackRequest) -> dict[str, Any]:
+    return {
+        "id": cb.id,
+        "enquiry_id": cb.enquiry_id,
+        "call_session_id": cb.call_session_id,
+        "customer_name": cb.customer_name,
+        "phone_number": cb.phone_number,
+        "reason": cb.reason,
+        "preferred_time": cb.preferred_time,
+        "priority": cb.priority,
+        "assigned_manager_phone": cb.assigned_manager_phone,
+        "transfer_attempted": cb.transfer_attempted,
+        "transfer_result": cb.transfer_result,
+        "status": cb.status,
+        "notes": cb.notes,
+        "created_at": cb.created_at.isoformat() if cb.created_at else None,
+    }
+
+
+def _ser_notification(n: NotificationDelivery) -> dict[str, Any]:
+    return {
+        "id": n.id,
+        "enquiry_id": n.enquiry_id,
+        "callback_id": n.callback_id,
+        "channel": n.channel,
+        "provider": n.provider,
+        "recipient": n.recipient,
+        "message_body": n.message_body,
+        "status": n.status,
+        "attempts": n.attempts,
+        "provider_message_id": n.provider_message_id,
+        "last_error": n.last_error,
+        "sent_at": n.sent_at.isoformat() if n.sent_at else None,
+        "created_at": n.created_at.isoformat() if n.created_at else None,
+    }
+
+
+def _ser_settings(s: StoreSetting) -> dict[str, Any]:
+    return {
+        "store_name": s.store_name,
+        "address": s.address,
+        "opening_hours": s.opening_hours,
+        "support_email": s.support_email,
+        "greeting_text": s.greeting_text,
+        "system_prompt_extra": s.system_prompt_extra,
+        "recording_notice_enabled": s.recording_notice_enabled,
+        "recording_notice_text": s.recording_notice_text,
+        "gemini_model": s.gemini_model,
+        "gemini_voice": s.gemini_voice,
+        "manager_name": s.manager_name,
+        "manager_phone": s.manager_phone,
+        "manager_available": s.manager_available,
+        "owner_phone": s.owner_phone,
+        "whatsapp_enabled": s.whatsapp_enabled,
+        "sms_enabled": s.sms_enabled,
+        "language_mode": s.language_mode,
+        "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+@router.get("/status")
+async def get_system_status(
+    _: AdminUser = Depends(get_current_admin),
+) -> dict[str, Any]:
+    settings = get_settings()
+    gemini_status, plivo_status = await asyncio.gather(
+        probe_gemini_connection(),
+        probe_plivo_connection(),
+    )
+    db_backend = (
+        "postgresql"
+        if settings.database_url.startswith("postgresql")
+        else "sqlite_local_fallback"
+    )
+    return {
+        "database": {"backend": db_backend, "connected": True},
+        "redis": {
+            "connected": state_store.redis_connected,
+            "mode": "redis" if state_store.redis_connected else "in_memory_fallback",
+        },
+        "gemini": gemini_status,
+        "plivo": plivo_status,
+        "notifications": {
+            "whatsapp_configured": bool(
+                settings.whatsapp_access_token and settings.whatsapp_phone_number_id
+            ),
+            "sms_provider": settings.sms_provider,
+            "msg91_configured": bool(
+                settings.msg91_auth_key and settings.msg91_dlt_template_id
+            ),
+            "plivo_sms_configured": bool(
+                settings.plivo_auth_id
+                and settings.plivo_auth_token
+                and settings.plivo_sms_sender_id
+            ),
+            "owner_phone_set": bool(settings.owner_phone_number),
+        },
+        "audio_bridge": {
+            "plivo_stream_content_type": settings.plivo_stream_content_type,
+            "plivo_l16_endianness": settings.plivo_l16_endianness,
+            "gemini_input_format": "audio/pcm;rate=16000 (16-bit LE mono)",
+            "gemini_output_format": "audio/pcm;rate=24000 (16-bit LE mono)",
+        },
+    }
+
+
+@router.get("/dashboard")
+async def get_dashboard_overview(
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    status_counts_res = await db.execute(
+        select(CallSession.status, func.count(CallSession.id)).group_by(CallSession.status)
+    )
+    counts = {row[0]: int(row[1]) for row in status_counts_res.all()}
+
+    total_calls = sum(counts.values())
+    active_calls_count = counts.get("ringing", 0) + counts.get("in_progress", 0) + counts.get("transferring", 0)
+    completed_calls_count = counts.get("completed", 0) + counts.get("transferred", 0)
+    missed_calls_count = counts.get("missed", 0) + counts.get("failed", 0)
+
+    enq_count = int(
+        (await db.execute(select(func.count(CustomerEnquiry.id)))).scalar_one() or 0
+    )
+    cb_pending = int(
+        (
+            await db.execute(
+                select(func.count(CallbackRequest.id)).where(
+                    CallbackRequest.status == "pending"
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    notif_pending = int(
+        (
+            await db.execute(
+                select(func.count(NotificationDelivery.id)).where(
+                    NotificationDelivery.status.in_(["pending", "failed"])
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    prod_count = int(
+        (
+            await db.execute(
+                select(func.count(Product.id)).where(Product.is_active.is_(True))
+            )
+        ).scalar_one()
+        or 0
+    )
+
+    active_calls_res = await db.execute(
+        select(CallSession)
+        .where(CallSession.status.in_(["ringing", "in_progress", "transferring"]))
+        .order_by(desc(CallSession.started_at))
+        .limit(10)
+    )
+    recent_calls_res = await db.execute(
+        select(CallSession).order_by(desc(CallSession.started_at)).limit(10)
+    )
+    recent_enq_res = await db.execute(
+        select(CustomerEnquiry).order_by(desc(CustomerEnquiry.created_at)).limit(8)
+    )
+    recent_cb_res = await db.execute(
+        select(CallbackRequest).order_by(desc(CallbackRequest.created_at)).limit(8)
+    )
+
+    return {
+        "metrics": {
+            "total_incoming_calls": total_calls,
+            "active_calls": active_calls_count,
+            "completed_calls": completed_calls_count,
+            "missed_calls": missed_calls_count,
+            "total_enquiries": enq_count,
+            "pending_callbacks": cb_pending,
+            "pending_notifications": notif_pending,
+            "total_products": prod_count,
+        },
+        "active_calls": [_ser_call(c) for c in active_calls_res.scalars().all()],
+        "recent_calls": [_ser_call(c) for c in recent_calls_res.scalars().all()],
+        "recent_enquiries": [_ser_enquiry(e) for e in recent_enq_res.scalars().all()],
+        "recent_callbacks": [_ser_callback(cb) for cb in recent_cb_res.scalars().all()],
+    }
+
+
+@router.get("/calls")
+async def list_calls(
+    status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    stmt = select(CallSession).order_by(desc(CallSession.started_at))
+    if status and status != "all":
+        if status == "active":
+            stmt = stmt.where(
+                CallSession.status.in_(["ringing", "in_progress", "transferring"])
+            )
+        elif status == "completed":
+            stmt = stmt.where(CallSession.status.in_(["completed", "transferred"]))
+        else:
+            stmt = stmt.where(CallSession.status == status)
+    if search:
+        like = f"%{search.strip()}%"
+        stmt = stmt.where(
+            (CallSession.caller_number.ilike(like))
+            | (CallSession.ai_summary.ilike(like))
+            | (CallSession.call_uuid.ilike(like))
+        )
+    res = await db.execute(stmt.limit(limit))
+    return {"calls": [_ser_call(c) for c in res.scalars().all()]}
+
+
+@router.get("/calls/{call_id}")
+async def get_call_detail(
+    call_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    call = await db.get(CallSession, call_id)
+    if call is None:
+        raise HTTPException(status_code=404, detail="Call session not found")
+    tx_res = await db.execute(
+        select(CallTranscriptTurn)
+        .where(CallTranscriptTurn.call_session_id == call.id)
+        .order_by(CallTranscriptTurn.id.asc())
+    )
+    enq_res = await db.execute(
+        select(CustomerEnquiry).where(CustomerEnquiry.call_session_id == call.id)
+    )
+    return {
+        "call": _ser_call(call),
+        "transcripts": [
+            {
+                "id": t.id,
+                "speaker": t.speaker,
+                "text": t.text,
+                "tool_name": t.tool_name,
+                "tool_payload": t.tool_payload,
+                "timestamp": t.timestamp.isoformat() if t.timestamp else None,
+            }
+            for t in tx_res.scalars().all()
+        ],
+        "enquiries": [_ser_enquiry(e) for e in enq_res.scalars().all()],
+    }
+
+
+@router.get("/enquiries")
+async def list_enquiries(
+    status: str | None = Query(default=None),
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    stmt = select(CustomerEnquiry).order_by(desc(CustomerEnquiry.created_at))
+    if status and status != "all":
+        stmt = stmt.where(CustomerEnquiry.status == status)
+    enquiries = list((await db.execute(stmt.limit(100))).scalars().all())
+    enq_ids = [e.id for e in enquiries]
+    notif_map: dict[int, list[dict[str, Any]]] = {}
+    if enq_ids:
+        n_res = await db.execute(
+            select(NotificationDelivery).where(
+                NotificationDelivery.enquiry_id.in_(enq_ids)
+            )
+        )
+        for n in n_res.scalars().all():
+            if n.enquiry_id is not None:
+                notif_map.setdefault(n.enquiry_id, []).append(_ser_notification(n))
+    return {
+        "enquiries": [
+            {**_ser_enquiry(e), "notifications": notif_map.get(e.id, [])}
+            for e in enquiries
+        ]
+    }
+
+
+@router.patch("/enquiries/{enquiry_id}")
+async def update_enquiry(
+    enquiry_id: int,
+    body: EnquiryStatusUpdate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    enq = await db.get(CustomerEnquiry, enquiry_id)
+    if enq is None:
+        raise HTTPException(status_code=404, detail="Enquiry not found")
+    enq.status = body.status
+    if body.action_required is not None:
+        enq.action_required = body.action_required
+    await db.commit()
+    await db.refresh(enq)
+    return {"enquiry": _ser_enquiry(enq)}
+
+
+@router.get("/callbacks")
+async def list_callbacks(
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    res = await db.execute(
+        select(CallbackRequest).order_by(desc(CallbackRequest.created_at)).limit(100)
+    )
+    return {"callbacks": [_ser_callback(cb) for cb in res.scalars().all()]}
+
+
+@router.patch("/callbacks/{callback_id}")
+async def update_callback(
+    callback_id: int,
+    body: CallbackStatusUpdate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    cb = await db.get(CallbackRequest, callback_id)
+    if cb is None:
+        raise HTTPException(status_code=404, detail="Callback request not found")
+    cb.status = body.status
+    if body.notes is not None:
+        cb.notes = body.notes
+    await db.commit()
+    await db.refresh(cb)
+    return {"callback": _ser_callback(cb)}
+
+
+@router.get("/notifications")
+async def list_notifications(
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    res = await db.execute(
+        select(NotificationDelivery)
+        .order_by(desc(NotificationDelivery.created_at))
+        .limit(120)
+    )
+    return {"notifications": [_ser_notification(n) for n in res.scalars().all()]}
+
+
+@router.post("/notifications/{delivery_id}/retry")
+async def retry_notification(
+    delivery_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    delivery = await db.get(NotificationDelivery, delivery_id)
+    if delivery is None:
+        raise HTTPException(status_code=404, detail="Notification entry not found")
+    updated = await attempt_delivery(db, delivery)
+    return {"notification": _ser_notification(updated)}
+
+
+@router.post("/notifications/test")
+async def send_test_notification(
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    max_res = await db.execute(select(func.max(CustomerEnquiry.id)))
+    next_num = 10001 + int(max_res.scalar_one() or 0)
+    enq = CustomerEnquiry(
+        enquiry_code=f"SD-{next_num}",
+        customer_name="Diagnostic Test Owner Alert",
+        phone_number="+919999999999",
+        product_interested="Samsung Galaxy M35 5G (128GB)",
+        budget_inr=Decimal("20000"),
+        quantity=1,
+        requirement="Admin Console notification pipeline verification",
+        ai_summary="Test alert triggered from Smart Dukaan Admin Console.",
+        action_required="Verification only",
+        callback_requested=False,
+        status="new",
+    )
+    db.add(enq)
+    await db.commit()
+    await db.refresh(enq)
+    deliveries = await enqueue_and_dispatch_owner_notifications(db, enq)
+    return {
+        "enquiry": _ser_enquiry(enq),
+        "deliveries": [_ser_notification(d) for d in deliveries],
+    }
+
+
+@router.get("/products")
+async def list_products(
+    search: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    in_stock_only: bool = Query(default=False),
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    if search or (category and category != "all") or in_stock_only:
+        items = await search_products_db(
+            db,
+            query=search,
+            category=None if category == "all" else category,
+            in_stock_only=in_stock_only,
+            limit=100,
+        )
+    else:
+        res = await db.execute(
+            select(Product)
+            .where(Product.is_active.is_(True))
+            .order_by(Product.category.asc(), Product.final_price_inr.asc())
+        )
+        items = [serialize_product(p) for p in res.scalars().all()]
+
+    cat_res = await db.execute(
+        select(Product.category).where(Product.is_active.is_(True)).distinct()
+    )
+    categories = sorted(cat_res.scalars().all())
+    return {"products": items, "categories": categories, "total": len(items)}
+
+
+@router.post("/products")
+async def create_product(
+    body: ProductCreate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    existing = await db.execute(select(Product).where(Product.sku == body.sku.strip()))
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="Product SKU already exists")
+
+    price = Decimal(str(body.price_inr))
+    disc = Decimal(str(body.discount_percent))
+    final_p = (price * (Decimal("100") - disc) / Decimal("100")).quantize(
+        Decimal("0.01")
+    )
+    prod = Product(
+        sku=body.sku.strip(),
+        name=body.name.strip(),
+        brand=body.brand.strip(),
+        model=body.model.strip(),
+        category=body.category.strip(),
+        price_inr=price,
+        discount_percent=disc,
+        discount_label=body.discount_label.strip(),
+        final_price_inr=final_p,
+        stock_quantity=body.stock_quantity,
+        in_stock=body.stock_quantity > 0,
+        specifications=body.specifications,
+        description=body.description.strip(),
+        warranty=body.warranty.strip(),
+        highlights=body.highlights,
+        is_demo_data=False,
+        is_active=True,
+    )
+    db.add(prod)
+    await db.commit()
+    await db.refresh(prod)
+    return {"product": serialize_product(prod)}
+
+
+@router.patch("/products/{product_id}")
+async def update_product(
+    product_id: int,
+    body: ProductUpdate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    prod = await db.get(Product, product_id)
+    if prod is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    data = body.model_dump(exclude_unset=True)
+    for k, v in data.items():
+        if k in {"price_inr", "discount_percent"} and v is not None:
+            setattr(prod, k, Decimal(str(v)))
+        else:
+            setattr(prod, k, v)
+
+    prod.final_price_inr = (
+        prod.price_inr * (Decimal("100") - prod.discount_percent) / Decimal("100")
+    ).quantize(Decimal("0.01"))
+    if "stock_quantity" in data and "in_stock" not in data:
+        prod.in_stock = prod.stock_quantity > 0
+
+    await db.commit()
+    await db.refresh(prod)
+    return {"product": serialize_product(prod)}
+
+
+@router.delete("/products/{product_id}")
+async def delete_product(
+    product_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    prod = await db.get(Product, product_id)
+    if prod is None:
+        raise HTTPException(status_code=404, detail="Product not found")
+    prod.is_active = False
+    await db.commit()
+    return {"deleted": True, "id": product_id}
+
+
+@router.get("/settings")
+async def get_store_settings(
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    store = await db.get(StoreSetting, 1)
+    if store is None:
+        raise HTTPException(status_code=404, detail="Store settings not initialized")
+    return {
+        "settings": _ser_settings(store),
+        "supported_models": SUPPORTED_LIVE_MODELS,
+        "supported_voices": SUPPORTED_VOICES,
+    }
+
+
+@router.patch("/settings")
+async def update_store_settings(
+    body: StoreSettingUpdate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    store = await db.get(StoreSetting, 1)
+    if store is None:
+        raise HTTPException(status_code=404, detail="Store settings not initialized")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(store, k, v)
+    await db.commit()
+    await db.refresh(store)
+    return {"settings": _ser_settings(store)}
+
+
+@router.websocket("/ws/events")
+async def admin_live_events(websocket: WebSocket) -> None:
+    token = websocket.query_params.get("token") or ""
+    payload = decode_access_token(token)
+    if not payload:
+        await websocket.close(code=4401)
+        return
+    await websocket.accept()
+    try:
+        async for evt in state_store.subscribe_events():
+            await websocket.send_text(json.dumps(evt))
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+
+
+@router.websocket("/ws/diagnostic-voice")
+async def diagnostic_voice_stream(websocket: WebSocket) -> None:
+    """
+    Authenticated admin diagnostic voice pipe using the same Plivo audio protocol
+    so administrators can verify microphone audio, Gemini Live Hindi/Hinglish voice,
+    and tool calling before going live on PSTN.
+    """
+    token = websocket.query_params.get("token") or ""
+    payload = decode_access_token(token)
+    if not payload:
+        await websocket.close(code=4401)
+        return
+    call_uuid = f"diag-{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+    bridge = PlivoGeminiCallBridge(
+        websocket=websocket,
+        call_uuid=call_uuid,
+        caller_number="Admin-Diagnostic",
+        called_number="Smart-Dukaan-Console",
+        is_diagnostic=True,
+    )
+    await bridge.run()

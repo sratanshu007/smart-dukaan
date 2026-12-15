@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+*.db
+*.sqlite*
+
+# Environment
+.env
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+backend/static_frontend/
+*.tsbuildinfo
+
+# OS
+.DS_Store

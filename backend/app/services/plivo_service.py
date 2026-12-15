@@ -1,0 +1,286 @@
+import asyncio
+import logging
+from typing import Any
+from urllib.parse import urlencode
+
+import plivo
+
+from app.core.config import get_settings
+from app.services.notifications import normalize_indian_phone
+
+logger = logging.getLogger(__name__)
+
+
+def build_answer_stream_xml(
+    call_uuid: str,
+    from_number: str,
+    to_number: str,
+    gemini_ready: bool = True,
+    manager_phone: str = "",
+) -> str:
+    """
+    Build Plivo XML for incoming calls.
+    Connects Plivo bidirectional audio WebSocket to our FastAPI voice engine,
+    with safe non-silent fallback if Gemini credentials are missing.
+    """
+    settings = get_settings()
+    response = plivo.xml.ResponseElement()
+
+    if not gemini_ready:
+        response.add(
+            plivo.xml.SpeakElement(
+                "Namaste! Smart Dukaan mein aapka swagat hai. "
+                "Abhi hamara AI assistant technical maintenance par hai.",
+                language="en-IN",
+            )
+        )
+        if manager_phone:
+            response.add(
+                plivo.xml.SpeakElement(
+                    "Hum aapki call manager se connect kar rahe hain. Kripya line par rahein.",
+                    language="en-IN",
+                )
+            )
+            dial = plivo.xml.DialElement(
+                caller_id=settings.plivo_phone_number or to_number or None,
+                timeout=25,
+                action=f"{settings.normalized_public_base_url}/api/plivo/dial-action?{urlencode({'call_uuid': call_uuid})}",
+                method="POST",
+                redirect=True,
+            )
+            dial.add(plivo.xml.NumberElement(normalize_indian_phone(manager_phone, with_plus=True)))
+            response.add(dial)
+        else:
+            response.add(
+                plivo.xml.SpeakElement(
+                    "Kripya kuch samay baad dobara call karein. Dhanyavaad.",
+                    language="en-IN",
+                )
+            )
+            response.add(plivo.xml.HangupElement())
+        return response.to_string()
+
+    query = urlencode(
+        {
+            "call_uuid": call_uuid,
+            "caller": from_number or "Unknown",
+            "called": to_number or settings.plivo_phone_number or "",
+        }
+    )
+    ws_url = f"{settings.ws_public_base_url}/api/plivo/ws/stream?{query}"
+    status_cb = f"{settings.normalized_public_base_url}/api/plivo/stream-status?{urlencode({'call_uuid': call_uuid})}"
+
+    response.add(
+        plivo.xml.StreamElement(
+            ws_url,
+            bidirectional=True,
+            keepCallAlive=True,
+            contentType=settings.plivo_stream_content_type,
+            statusCallbackUrl=status_cb,
+            statusCallbackMethod="POST",
+            streamTimeout=1800,
+        )
+    )
+    # Safe non-silent fallback if stream terminates unexpectedly without hangup
+    response.add(
+        plivo.xml.SpeakElement(
+            "Smart Dukaan mein call karne ke liye dhanyavaad. Namaste!",
+            language="en-IN",
+        )
+    )
+    return response.to_string()
+
+
+def build_transfer_xml(call_uuid: str, manager_phone: str, caller_id: str = "") -> str:
+    """Build Plivo <Dial> XML to bridge an active caller to the store manager."""
+    settings = get_settings()
+    target = normalize_indian_phone(manager_phone, with_plus=True)
+    effective_caller_id = caller_id or settings.plivo_phone_number or None
+    action_url = f"{settings.normalized_public_base_url}/api/plivo/dial-action?{urlencode({'call_uuid': call_uuid})}"
+
+    response = plivo.xml.ResponseElement()
+    response.add(
+        plivo.xml.SpeakElement(
+            "Kripya line par bane rahein. Aapki call Smart Dukaan manager se connect ki ja rahi hai.",
+            language="en-IN",
+        )
+    )
+    dial = plivo.xml.DialElement(
+        action=action_url,
+        method="POST",
+        timeout=25,
+        caller_id=effective_caller_id,
+        redirect=True,
+    )
+    dial.add(plivo.xml.NumberElement(target))
+    response.add(dial)
+    return response.to_string()
+
+
+def build_dial_action_xml(dial_status: str) -> str:
+    """Handle completion or failure of manager transfer <Dial>."""
+    response = plivo.xml.ResponseElement()
+    status_low = (dial_status or "").strip().lower()
+    if status_low in {"completed", "answered"}:
+        response.add(plivo.xml.HangupElement())
+        return response.to_string()
+
+    response.add(
+        plivo.xml.SpeakElement(
+            "Maaf kijiye, hamare manager abhi kisi aur call par vyast hain. "
+            "Humne aapka callback request priority par save kar liya hai aur woh aapko jald wapas call karenge. "
+            "Smart Dukaan mein call karne ke liye dhanyavaad.",
+            language="en-IN",
+        )
+    )
+    response.add(plivo.xml.HangupElement())
+    return response.to_string()
+
+
+async def transfer_live_call(call_uuid: str, manager_phone: str) -> dict[str, Any]:
+    """Trigger live Plivo REST API call transfer on the caller leg (aleg)."""
+    settings = get_settings()
+    if not settings.plivo_auth_id or not settings.plivo_auth_token:
+        return {
+            "status": "failed",
+            "transferred": False,
+            "error": "Plivo credentials are not configured.",
+        }
+    target = normalize_indian_phone(manager_phone, with_plus=True)
+    if not target:
+        return {
+            "status": "unavailable",
+            "transferred": False,
+            "error": "Manager phone number is not configured.",
+        }
+
+    aleg_url = (
+        f"{settings.normalized_public_base_url}/api/plivo/transfer-xml?"
+        f"{urlencode({'call_uuid': call_uuid, 'target': target})}"
+    )
+    try:
+        client = plivo.RestClient(settings.plivo_auth_id, settings.plivo_auth_token)
+        res = await asyncio.to_thread(
+            client.calls.transfer,
+            call_uuid=call_uuid,
+            legs="aleg",
+            aleg_url=aleg_url,
+            aleg_method="POST",
+        )
+        return {
+            "status": "transfer_initiated",
+            "transferred": True,
+            "target": target,
+            "plivo_response": str(res),
+        }
+    except Exception as exc:
+        logger.error("Plivo transfer failed for call_uuid=%s: %s", call_uuid, exc)
+        return {
+            "status": "failed",
+            "transferred": False,
+            "error": str(exc),
+        }
+
+
+def evaluate_india_compliance_readiness() -> dict[str, Any]:
+    """
+    Evaluate real-world Indian telecom, KYC, number series, and media anchoring readiness
+    without fabricating number availability or KYC approval.
+    """
+    settings = get_settings()
+    num = settings.plivo_phone_number.strip()
+    digits = "".join(ch for ch in num if ch.isdigit())
+
+    is_https_public = settings.normalized_public_base_url.startswith("https://")
+    number_series_warning = None
+    if digits.startswith("91140") or digits.startswith("140"):
+        number_series_warning = (
+            "140-series is restricted by TRAI to promotional outbound calls only; "
+            "use a standard Indian landline/DID service series (e.g. 022, 080) for customer care."
+        )
+    elif digits.startswith("91160") or digits.startswith("160"):
+        number_series_warning = (
+            "160-series is restricted by TRAI exclusively to BFSI entities."
+        )
+
+    return {
+        "plivo_credentials_set": bool(settings.plivo_auth_id and settings.plivo_auth_token),
+        "plivo_number_configured": bool(num),
+        "plivo_number": num or None,
+        "https_webhook_url_ready": is_https_public,
+        "public_base_url": settings.normalized_public_base_url,
+        "signature_verification_enforced": not settings.allow_unsigned_dev_webhooks,
+        "number_series_warning": number_series_warning,
+        "india_requirements": [
+            {
+                "code": "INDIA_DATA_REGION",
+                "title": "Plivo Account in India Data Region (Mumbai)",
+                "detail": "Account must be provisioned in Plivo's India region before renting Indian domestic numbers.",
+                "requires_manual_verification": True,
+            },
+            {
+                "code": "INDIA_KYC_DOCS",
+                "title": "Indian Business KYC Approved",
+                "detail": "Requires GST REG-06, MCA Certificate of Incorporation (CIN), or MSME Udyam Certificate + signed & stamped authorization letter. Existing personal mobile SIMs cannot be directly attached.",
+                "requires_manual_verification": True,
+            },
+            {
+                "code": "MEDIA_ANCHORING_4590",
+                "title": "In-Country Media Anchoring (Avoid Hangup 4590)",
+                "detail": "TRAI mandates both call legs and voice backend media servers operate inside India (e.g. AWS ap-south-1 Mumbai or GCP asia-south1 Mumbai).",
+                "requires_manual_verification": True,
+            },
+        ],
+    }
+
+
+async def probe_plivo_connection() -> dict[str, Any]:
+    """Check Plivo API connectivity and whether configured Indian number exists in account."""
+    settings = get_settings()
+    compliance = evaluate_india_compliance_readiness()
+    if not settings.plivo_auth_id or not settings.plivo_auth_token:
+        return {
+            "configured": False,
+            "connected": False,
+            "status": "missing_credentials",
+            "message": "PLIVO_AUTH_ID or PLIVO_AUTH_TOKEN is not set.",
+            "compliance": compliance,
+        }
+    try:
+        client = plivo.RestClient(settings.plivo_auth_id, settings.plivo_auth_token)
+        account = await asyncio.to_thread(client.account.get)
+        number_verified = False
+        number_detail = None
+        if settings.plivo_phone_number:
+            clean_num = settings.plivo_phone_number.lstrip("+")
+            try:
+                num_obj = await asyncio.to_thread(client.numbers.get, number=clean_num)
+                number_verified = True
+                number_detail = {
+                    "number": getattr(num_obj, "number", clean_num),
+                    "country": getattr(num_obj, "country", None),
+                    "type": getattr(num_obj, "type", None),
+                    "application": getattr(num_obj, "application", None),
+                }
+            except Exception as num_exc:
+                number_detail = {"error": str(num_exc)}
+
+        return {
+            "configured": True,
+            "connected": True,
+            "status": "connected",
+            "account_name": getattr(account, "name", None),
+            "account_type": getattr(account, "account_type", None),
+            "number_verified": number_verified,
+            "number_detail": number_detail,
+            "message": "Plivo REST API authenticated successfully.",
+            "compliance": compliance,
+        }
+    except Exception as exc:
+        return {
+            "configured": True,
+            "connected": False,
+            "status": "connection_error",
+            "message": str(exc),
+            "compliance": compliance,
+        }
