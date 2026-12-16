@@ -1,9 +1,10 @@
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select, text
 
 from app.core.config import get_settings
+import app.db.base as db_base
 from app.db.base import AsyncSessionLocal, init_db
 from app.db.models import CustomerEnquiry, NotificationDelivery, Product, StoreSetting
 from app.db.seed import LEGACY_ELECTRONICS_GREETING, ensure_seed_data
@@ -11,6 +12,7 @@ from app.tools.store_tools import (
     ToolRuntimeContext,
     create_customer_enquiry,
     execute_gemini_tool,
+    get_gemini_tool_declarations,
     get_store_information,
     request_manager_callback,
     send_customer_whatsapp_summary,
@@ -229,3 +231,63 @@ async def test_legacy_electronics_migration_cleanup() -> None:
             await db.execute(select(Product).where(Product.sku == "SD-PHN-001"))
         ).scalar_one_or_none()
         assert legacy_phone is None
+
+
+async def test_gemini_tool_declarations_and_additive_schema_upgrade() -> None:
+    tools = get_gemini_tool_declarations()
+    names = {fd.name for t in tools for fd in (t.function_declarations or [])}
+    assert names == {
+        "get_store_information",
+        "search_products",
+        "get_product_details",
+        "check_stock",
+        "create_customer_enquiry",
+        "send_customer_whatsapp_summary",
+        "request_manager_callback",
+        "transfer_to_manager",
+    }
+    assert "get_product_price" not in names
+    assert "recommend_products" not in names
+
+    # Simulate legacy table schema missing new columns before init_db()
+    async with db_base.engine.begin() as conn:
+        await conn.execute(
+            text(
+                "CREATE TABLE store_settings (id INTEGER PRIMARY KEY, store_name VARCHAR(160) NOT NULL)"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE TABLE customer_enquiries (id INTEGER PRIMARY KEY, enquiry_code VARCHAR(24) NOT NULL)"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE TABLE notification_deliveries (id INTEGER PRIMARY KEY, channel VARCHAR(24) NOT NULL)"
+            )
+        )
+
+    await init_db()
+
+    async with db_base.engine.connect() as conn:
+        cols_store = await conn.run_sync(
+            lambda sc: {c["name"] for c in inspect(sc).get_columns("store_settings")}
+        )
+        cols_enq = await conn.run_sync(
+            lambda sc: {c["name"] for c in inspect(sc).get_columns("customer_enquiries")}
+        )
+        cols_notif = await conn.run_sync(
+            lambda sc: {c["name"] for c in inspect(sc).get_columns("notification_deliveries")}
+        )
+    assert {"official_whatsapp_number", "brands_dealt_in", "payment_options"}.issubset(cols_store)
+    assert {
+        "whatsapp_number",
+        "brand_preference",
+        "quantity_text",
+        "specifications",
+        "delivery_location",
+        "whatsapp_summary_sent",
+        "customer_confirmed",
+        "follow_up_required",
+    }.issubset(cols_enq)
+    assert "recipient_type" in cols_notif
