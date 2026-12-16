@@ -8,13 +8,13 @@ const EMPTY_FORM = {
   name: "",
   brand: "",
   model: "",
-  category: "Smartphones",
-  price_inr: 19999,
+  category: "LED Panel Lights",
+  price_inr: 650,
   discount_percent: 0,
   discount_label: "",
-  stock_quantity: 10,
+  stock_quantity: 50,
   description: "",
-  warranty: "1 Year Manufacturer Warranty",
+  warranty: "2 Years Manufacturer Warranty",
   specs_json: "{}",
 };
 
@@ -136,9 +136,9 @@ export const ProductsPage: React.FC = () => {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Product Catalogue ({products.length})</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Electrical Product Catalogue ({products.length})</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Live INR pricing, discounts, and stock queried in real time by Gemini during customer calls (preloaded items are sample demo inventory)
+            Verified electrical inventory queried by the AI assistant for product info, specs, and availability (exact pricing is shared by the quotation executive)
           </p>
         </div>
 
@@ -152,10 +152,10 @@ export const ProductsPage: React.FC = () => {
           >
             <input
               className="input"
-              placeholder="Search brand, 256GB, AC..."
+              placeholder="Search LED, fan, wire, MCB, brand..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ width: 220 }}
+              style={{ width: 240 }}
             />
             <button className="btn" type="submit">
               <Search size={15} />

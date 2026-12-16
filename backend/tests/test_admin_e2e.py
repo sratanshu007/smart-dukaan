@@ -47,13 +47,13 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
             headers=auth,
             json={
                 "sku": "SD-TEST-999",
-                "name": "Test Smart Speaker",
-                "brand": "JBL",
-                "model": "Test-01",
-                "category": "Accessories",
+                "name": "Test LED Flood Light 100W",
+                "brand": "Philips",
+                "model": "Test-FL-100",
+                "category": "LED Bulbs & Battens",
                 "price_inr": 10000,
                 "discount_percent": 15,
-                "discount_label": "15% Launch Deal",
+                "discount_label": "15% Project Deal",
                 "stock_quantity": 5,
             },
         )
@@ -72,14 +72,20 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         deleted = client.delete(f"/api/admin/products/{pid}", headers=auth)
         assert deleted.status_code == 200
 
-        # 7. Store & AI settings update
+        # 7. Store & AI settings update including new shop knowledge base fields
         settings_upd = client.patch(
             "/api/admin/settings",
             headers=auth,
-            json={"manager_available": False, "gemini_voice": "Aoede"},
+            json={
+                "manager_available": False,
+                "gemini_voice": "Aoede",
+                "official_whatsapp_number": "+919876543210",
+                "payment_options": "UPI, NEFT, Cash, GST Billing",
+            },
         )
         assert settings_upd.status_code == 200
         assert settings_upd.json()["settings"]["gemini_voice"] == "Aoede"
+        assert settings_upd.json()["settings"]["official_whatsapp_number"] == "+919876543210"
 
         # Restore manager_available=True
         client.patch(

@@ -106,7 +106,7 @@ export const App: React.FC = () => {
             <div className="font-display" style={{ fontWeight: 700, fontSize: 16, color: "white" }}>
               Smart Dukaan
             </div>
-            <div style={{ fontSize: 11.5, color: "#94a3b8" }}>AI Voice Care Agent</div>
+            <div style={{ fontSize: 11.5, color: "#94a3b8" }}>Electrical Shop AI Assistant</div>
           </div>
         </div>
 
@@ -158,7 +158,7 @@ export const App: React.FC = () => {
           </div>
 
           <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-            Indian Retail AI Voice Executive (Hindi · English · Hinglish)
+            Electrical Shop AI Calling Assistant (Hindi · English · Hinglish)
           </div>
         </header>
 

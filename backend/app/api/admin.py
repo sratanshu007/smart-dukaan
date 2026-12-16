@@ -81,6 +81,12 @@ class StoreSettingUpdate(BaseModel):
     address: str | None = None
     opening_hours: str | None = None
     support_email: str | None = None
+    contact_number: str | None = None
+    official_whatsapp_number: str | None = None
+    brands_dealt_in: str | None = None
+    delivery_availability: str | None = None
+    payment_options: str | None = None
+    business_info: str | None = None
     greeting_text: str | None = None
     system_prompt_extra: str | None = None
     recording_notice_enabled: bool | None = None
@@ -142,15 +148,25 @@ def _ser_enquiry(e: CustomerEnquiry) -> dict[str, Any]:
         "call_session_id": e.call_session_id,
         "customer_name": e.customer_name,
         "phone_number": e.phone_number,
+        "whatsapp_number": e.whatsapp_number,
         "product_interested": e.product_interested,
         "product_id": e.product_id,
+        "brand_preference": e.brand_preference,
         "budget_inr": float(e.budget_inr) if e.budget_inr is not None else None,
         "budget_formatted": format_inr(e.budget_inr) if e.budget_inr is not None else None,
         "quantity": e.quantity,
+        "quantity_text": e.quantity_text,
+        "specifications": e.specifications,
+        "project_application": e.project_application,
+        "delivery_location": e.delivery_location,
+        "additional_instructions": e.additional_instructions,
         "requirement": e.requirement,
         "ai_summary": e.ai_summary,
         "action_required": e.action_required,
         "callback_requested": e.callback_requested,
+        "whatsapp_summary_sent": e.whatsapp_summary_sent,
+        "customer_confirmed": e.customer_confirmed,
+        "follow_up_required": e.follow_up_required,
         "status": e.status,
         "created_at": e.created_at.isoformat() if e.created_at else None,
     }
@@ -182,6 +198,7 @@ def _ser_notification(n: NotificationDelivery) -> dict[str, Any]:
         "callback_id": n.callback_id,
         "channel": n.channel,
         "provider": n.provider,
+        "recipient_type": n.recipient_type,
         "recipient": n.recipient,
         "message_body": n.message_body,
         "status": n.status,
@@ -199,6 +216,12 @@ def _ser_settings(s: StoreSetting) -> dict[str, Any]:
         "address": s.address,
         "opening_hours": s.opening_hours,
         "support_email": s.support_email,
+        "contact_number": s.contact_number,
+        "official_whatsapp_number": s.official_whatsapp_number,
+        "brands_dealt_in": s.brands_dealt_in,
+        "delivery_availability": s.delivery_availability,
+        "payment_options": s.payment_options,
+        "business_info": s.business_info,
         "greeting_text": s.greeting_text,
         "system_prompt_extra": s.system_prompt_extra,
         "recording_notice_enabled": s.recording_notice_enabled,
@@ -520,15 +543,23 @@ async def send_test_notification(
     next_num = 10001 + int(max_res.scalar_one() or 0)
     enq = CustomerEnquiry(
         enquiry_code=f"SD-{next_num}",
-        customer_name="Diagnostic Test Owner Alert",
+        customer_name="Diagnostic Test Customer",
         phone_number="+919999999999",
-        product_interested="Samsung Galaxy M35 5G (128GB)",
-        budget_inr=Decimal("20000"),
-        quantity=1,
-        requirement="Admin Console notification pipeline verification",
-        ai_summary="Test alert triggered from Smart Dukaan Admin Console.",
-        action_required="Verification only",
+        whatsapp_number="+919999999999",
+        product_interested="18W LED Panel Lights & 1200mm Ceiling Fans",
+        brand_preference="Philips / Havells",
+        quantity=30,
+        quantity_text="20 LED panel lights + 10 ceiling fans",
+        specifications="18W Round 6500K Cool Daylight; 1200mm BLDC ceiling fans",
+        project_application="Office & Showroom Lighting",
+        delivery_location="Sector 18, Noida",
+        additional_instructions="GST invoice required",
+        requirement="Diagnostic test quotation enquiry for LED panel lights and ceiling fans",
+        ai_summary="Test alert triggered from Admin Console for quotation executive workflow.",
+        action_required="Quotation executive verification only",
         callback_requested=False,
+        customer_confirmed=True,
+        follow_up_required=True,
         status="new",
     )
     db.add(enq)

@@ -1,6 +1,7 @@
 from collections.abc import AsyncGenerator
 import logging
 
+from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -48,12 +49,55 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
+_SCHEMA_COLUMN_MIGRATIONS: dict[str, list[tuple[str, str]]] = {
+    "store_settings": [
+        ("contact_number", "VARCHAR(48) NOT NULL DEFAULT ''"),
+        ("official_whatsapp_number", "VARCHAR(48) NOT NULL DEFAULT ''"),
+        ("brands_dealt_in", "TEXT NOT NULL DEFAULT ''"),
+        ("delivery_availability", "TEXT NOT NULL DEFAULT ''"),
+        ("payment_options", "TEXT NOT NULL DEFAULT ''"),
+        ("business_info", "TEXT NOT NULL DEFAULT ''"),
+    ],
+    "customer_enquiries": [
+        ("whatsapp_number", "VARCHAR(48) NOT NULL DEFAULT ''"),
+        ("brand_preference", "VARCHAR(160) NOT NULL DEFAULT ''"),
+        ("quantity_text", "VARCHAR(160) NOT NULL DEFAULT ''"),
+        ("specifications", "TEXT NOT NULL DEFAULT ''"),
+        ("project_application", "VARCHAR(200) NOT NULL DEFAULT ''"),
+        ("delivery_location", "VARCHAR(200) NOT NULL DEFAULT ''"),
+        ("additional_instructions", "TEXT NOT NULL DEFAULT ''"),
+        ("whatsapp_summary_sent", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("customer_confirmed", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("follow_up_required", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ],
+    "notification_deliveries": [
+        ("recipient_type", "VARCHAR(24) NOT NULL DEFAULT 'owner'"),
+    ],
+}
+
+
+def _apply_additive_column_migrations(sync_conn) -> None:
+    inspector = inspect(sync_conn)
+    existing_tables = set(inspector.get_table_names())
+    for table_name, columns in _SCHEMA_COLUMN_MIGRATIONS.items():
+        if table_name not in existing_tables:
+            continue
+        existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
+        for col_name, col_ddl in columns:
+            if col_name not in existing_cols:
+                sync_conn.execute(
+                    text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}")
+                )
+                logger.info("Added missing column %s.%s", table_name, col_name)
+
+
 async def init_db() -> None:
-    """Create database tables if they do not yet exist (complemented by Alembic in prod)."""
+    """Create database tables and safely apply additive column upgrades if needed."""
     from app.db import models  # noqa: F401
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_apply_additive_column_migrations)
     logger.info(
         "Database schema verified (%s)",
         get_settings().normalized_database_url.split("://")[0],

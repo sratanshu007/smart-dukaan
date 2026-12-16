@@ -24,12 +24,12 @@ SUPPORTED_LIVE_MODELS = [
 ]
 
 SUPPORTED_VOICES = [
-    {"name": "Kore", "style": "Warm, clear & professional (Recommended for Smart Dukaan)"},
-    {"name": "Aoede", "style": "Friendly, expressive & bright"},
+    {"name": "Kore", "style": "Warm, clear & polite female voice (Recommended for Electrical Shop)"},
+    {"name": "Aoede", "style": "Friendly, expressive & bright female voice"},
+    {"name": "Zephyr", "style": "Soft, polite & helpful female voice"},
+    {"name": "Leda", "style": "Crisp & articulate female voice"},
     {"name": "Puck", "style": "Upbeat & conversational"},
     {"name": "Charon", "style": "Calm, steady & reassuring"},
-    {"name": "Zephyr", "style": "Soft, polite & helpful"},
-    {"name": "Leda", "style": "Crisp & articulate"},
     {"name": "Orus", "style": "Confident & authoritative"},
     {"name": "Fenrir", "style": "Energetic & engaging"},
 ]
@@ -108,8 +108,8 @@ class GeminiLiveSessionRunner:
                     disabled=False,
                     start_of_speech_sensitivity=types.StartSensitivity.START_SENSITIVITY_HIGH,
                     end_of_speech_sensitivity=types.EndSensitivity.END_SENSITIVITY_LOW,
-                    prefix_padding_ms=120,
-                    silence_duration_ms=480,
+                    prefix_padding_ms=140,
+                    silence_duration_ms=650,
                 ),
                 activity_handling=types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS,
             ),
@@ -214,7 +214,7 @@ class GeminiLiveSessionRunner:
                         self._greeted = True
                         await self.send_text_prompt(
                             "A customer has just connected on the phone call. "
-                            "Immediately welcome them now with your exact Smart Dukaan greeting."
+                            "Immediately welcome them now using your exact CALL OPENING greeting."
                         )
 
                     await self._receive_loop(session)

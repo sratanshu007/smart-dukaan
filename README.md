@@ -1,8 +1,8 @@
-# Smart Dukaan — AI Phone Customer Care Agent
+# Smart Dukaan — Electrical Shop AI Calling Assistant
 
-Real-time bidirectional AI telephone customer-care executive for **Smart Dukaan**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
+Real-time bidirectional AI Calling Assistant for **Smart Dukaan (Electrical Shop)**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
 
-> **Note:** All 55 preloaded products across 10 electronics and home-appliance categories are demo inventory items (`is_demo_data=true`) designed for testing and customization. External credentials (Gemini API key, Plivo India KYC & DID, WhatsApp Business Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live external delivery.
+> **Note:** Preloaded electrical products across 10 electrical shop categories are demo inventory items (`is_demo_data=true`) designed for testing and customization. Exact customer quotations are deferred to the shop's quotation executive. External credentials (Gemini API key, Plivo India KYC & DID, WhatsApp Business Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live external delivery.
 
 ---
 
@@ -19,9 +19,10 @@ Real-time bidirectional AI telephone customer-care executive for **Smart Dukaan*
      - Uses official `google-genai` SDK (`client.aio.live.connect`, `v1beta`, `gemini-4-live` default with fallback candidates).
      - Native Hindi, English, and Hinglish speech understanding & spoken responses, server VAD barge-in, sliding-window context compression, `GoAway` session resumption, input/output audio transcripts, and live function calling.
 
-2. **Database-Grounded Product Tools (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
-   - `search_products`, `get_product_details`, `check_stock`, `get_product_price`, `compare_products`, `recommend_products`, `get_store_information`, `create_customer_enquiry`, `request_manager_callback`, and `transfer_to_manager`.
-   - 55 realistic demo products seeded automatically across Smartphones, Laptops, Televisions, Refrigerators, Air Conditioners, Washing Machines, Headphones, Smartwatches, Home Appliances, and Accessories.
+2. **Database-Grounded Electrical Shop Tools (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
+   - `get_store_information`, `search_products`, `get_product_details`, `check_stock`, `create_customer_enquiry`, `send_customer_whatsapp_summary`, `request_manager_callback`, and `transfer_to_manager`.
+   - 50+ realistic demo electrical products seeded automatically across LED Panel Lights, LED Bulbs & Battens, Ceiling & Exhaust Fans, Wires & Cables, MCB & Distribution Boards, Modular Switches & Sockets, Inverters & Stabilizers, Conduits & Accessories, Water Heaters & Geysers, and Motors, Pumps & Industrial.
+   - Strict quotation policy: AI never invents prices/discounts and routes exact pricing to the shop's quotation executive after confirming complete customer requirements.
 
 3. **Human Transfer & Owner Notifications (`backend/app/services/plivo_service.py`, `notifications.py`)**
    - Live Plivo call transfer (`client.calls.transfer` → `<Dial>` manager phone with `<Dial action=...>` verification).

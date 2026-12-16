@@ -25,37 +25,103 @@ def normalize_indian_phone(phone: str | None, with_plus: bool = True) -> str:
         digits = "91" + digits
     elif digits.startswith("0") and len(digits) == 11:
         digits = "91" + digits[1:]
+    elif len(digits) < 10:
+        return ""
     return f"+{digits}" if with_plus else digits
 
 
 def format_owner_enquiry_message(
     enquiry: CustomerEnquiry,
     callback: CallbackRequest | None = None,
+    store_name: str = "Smart Dukaan",
 ) -> str:
-    budget_str = (
-        f"₹{int(round(float(enquiry.budget_inr))):,}"
-        if enquiry.budget_inr is not None
-        else "Not specified"
-    )
     phone_display = enquiry.phone_number or "Not available"
-    qty_line = f"\nQuantity: {enquiry.quantity}" if enquiry.quantity and enquiry.quantity > 1 else ""
+    wa_display = enquiry.whatsapp_number or "Not provided"
+    qty_display = enquiry.quantity_text or (str(enquiry.quantity) if enquiry.quantity else "Not specified")
     action = enquiry.action_required or (
-        "Manager callback required"
+        "Manager / Executive callback required"
         if (enquiry.callback_requested or callback is not None)
-        else "Customer follow-up recommended"
+        else "Quotation executive follow-up"
     )
-    return (
-        "SMART DUKAAN — NEW CUSTOMER ENQUIRY\n\n"
-        f"Customer: {enquiry.customer_name or 'Unknown Caller'}\n"
-        f"Phone: {phone_display}\n"
-        f"Product: {enquiry.product_interested or 'General Enquiry'}\n"
-        f"Budget: {budget_str}"
-        f"{qty_line}\n"
-        f"Requirement: {enquiry.requirement or 'Customer enquired on call'}\n"
-        f"AI Summary: {enquiry.ai_summary or enquiry.requirement or 'Enquiry captured during AI voice call.'}\n"
-        f"Action: {action}\n\n"
-        f"Enquiry ID: {enquiry.enquiry_code}"
+    lines = [
+        f"{store_name.upper()} — NEW ELECTRICAL ENQUIRY",
+        "",
+        f"Enquiry ID: {enquiry.enquiry_code}",
+        f"Customer: {enquiry.customer_name or 'Unknown Caller'}",
+        f"Phone: {phone_display}",
+        f"WhatsApp: {wa_display}",
+        f"Products: {enquiry.product_interested or 'General Electrical Enquiry'}",
+        f"Brand Preference: {enquiry.brand_preference or 'Any / Not specified'}",
+        f"Quantity: {qty_display}",
+    ]
+    if enquiry.specifications:
+        lines.append(f"Specifications: {enquiry.specifications}")
+    if enquiry.project_application:
+        lines.append(f"Project/Application: {enquiry.project_application}")
+    if enquiry.delivery_location:
+        lines.append(f"Delivery Location: {enquiry.delivery_location}")
+    if enquiry.additional_instructions:
+        lines.append(f"Additional Instructions: {enquiry.additional_instructions}")
+    if enquiry.budget_inr is not None:
+        lines.append(f"Stated Budget: ₹{int(round(float(enquiry.budget_inr))):,}")
+    lines.extend(
+        [
+            f"Requirement: {enquiry.requirement or 'Customer enquired on call'}",
+            f"Customer Confirmed: {'Yes' if enquiry.customer_confirmed else 'No'}",
+            f"WhatsApp Summary Sent: {'Yes' if enquiry.whatsapp_summary_sent else 'No'}",
+            f"Follow-up Required: {'Yes' if enquiry.follow_up_required else 'No'}",
+            f"Status: {enquiry.status}",
+            f"Action: {action}",
+        ]
     )
+    return "\n".join(lines)
+
+
+def format_customer_whatsapp_summary(
+    enquiry: CustomerEnquiry,
+    store_name: str = "Smart Dukaan",
+    message_type: str = "requirement_summary",
+    custom_summary: str = "",
+) -> str:
+    customer_label = enquiry.customer_name or "Sir/Mam"
+    if message_type == "whatsapp_upload_prompt":
+        return (
+            f"Namaste {customer_label}!\n"
+            f"Thank you for calling *{store_name}*.\n\n"
+            "Please reply to this WhatsApp message with your electrical product list / requirement "
+            "(item names, wattage/size, preferred brands, quantities, and delivery location).\n\n"
+            f"Reference ID: *{enquiry.enquiry_code}*\n"
+            "Our quotation executive will review your requirement and share the quotation shortly."
+        )
+
+    qty_display = enquiry.quantity_text or (str(enquiry.quantity) if enquiry.quantity else "As discussed")
+    lines = [
+        f"Namaste {customer_label}!",
+        f"Thank you for contacting *{store_name}*. Here is your confirmed requirement summary:",
+        "",
+        f"*Enquiry ID:* {enquiry.enquiry_code}",
+        f"*Products:* {enquiry.product_interested or enquiry.requirement}",
+        f"*Quantity:* {qty_display}",
+    ]
+    if enquiry.brand_preference:
+        lines.append(f"*Brand Preference:* {enquiry.brand_preference}")
+    if enquiry.specifications:
+        lines.append(f"*Specifications:* {enquiry.specifications}")
+    if enquiry.project_application:
+        lines.append(f"*Project / Application:* {enquiry.project_application}")
+    if enquiry.delivery_location:
+        lines.append(f"*Delivery Location:* {enquiry.delivery_location}")
+    if enquiry.additional_instructions:
+        lines.append(f"*Additional Notes:* {enquiry.additional_instructions}")
+    if custom_summary and custom_summary.strip() and custom_summary.strip() not in lines:
+        lines.append(f"*Summary:* {custom_summary.strip()}")
+    lines.extend(
+        [
+            "",
+            "Our quotation executive is reviewing your requirement and will share the exact quotation and product details shortly.",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def build_whatsapp_payload(
@@ -66,11 +132,7 @@ def build_whatsapp_payload(
 ) -> dict[str, Any]:
     recipient_digits = normalize_indian_phone(recipient_e164, with_plus=False)
     if template_name and enquiry is not None:
-        budget_str = (
-            f"₹{int(round(float(enquiry.budget_inr))):,}"
-            if enquiry.budget_inr is not None
-            else "Not specified"
-        )
+        qty_str = enquiry.quantity_text or str(enquiry.quantity or 1)
         return {
             "messaging_product": "whatsapp",
             "to": recipient_digits,
@@ -85,9 +147,9 @@ def build_whatsapp_payload(
                             {"type": "text", "text": enquiry.enquiry_code},
                             {"type": "text", "text": enquiry.customer_name or "Customer"},
                             {"type": "text", "text": enquiry.phone_number or "N/A"},
-                            {"type": "text", "text": enquiry.product_interested or "Product"},
-                            {"type": "text", "text": budget_str},
-                            {"type": "text", "text": enquiry.action_required or "Follow up"},
+                            {"type": "text", "text": enquiry.product_interested or "Electrical Items"},
+                            {"type": "text", "text": qty_str},
+                            {"type": "text", "text": enquiry.action_required or "Quotation follow-up"},
                         ],
                     }
                 ],
@@ -110,9 +172,9 @@ def build_msg91_payload(
     message_body: str = "",
 ) -> dict[str, Any]:
     recipient_digits = normalize_indian_phone(recipient_e164, with_plus=False)
-    budget_str = (
-        f"Rs.{int(round(float(enquiry.budget_inr)))}"
-        if (enquiry and enquiry.budget_inr is not None)
+    qty_or_loc = (
+        (enquiry.quantity_text or f"Qty {enquiry.quantity}")
+        if enquiry
         else "N/A"
     )
     recipient_entry = {
@@ -121,8 +183,8 @@ def build_msg91_payload(
         "VAR2": (enquiry.customer_name or "Customer") if enquiry else "Customer",
         "VAR3": (enquiry.phone_number or "N/A") if enquiry else "N/A",
         "VAR4": (enquiry.product_interested or "Enquiry") if enquiry else message_body[:120],
-        "VAR5": budget_str,
-        "VAR6": (enquiry.action_required or "Callback") if enquiry else "Action Required",
+        "VAR5": qty_or_loc[:60],
+        "VAR6": (enquiry.action_required or "Quotation") if enquiry else "Action Required",
     }
     return {
         "template_id": template_id,
@@ -139,7 +201,11 @@ async def _send_whatsapp_cloud(delivery: NotificationDelivery) -> tuple[bool, st
     if not settings.whatsapp_phone_number_id:
         missing.append("WHATSAPP_PHONE_NUMBER_ID")
     if not delivery.recipient:
-        missing.append("OWNER_PHONE_NUMBER")
+        missing.append(
+            "CUSTOMER_WHATSAPP_NUMBER"
+            if delivery.recipient_type == "customer"
+            else "OWNER_PHONE_NUMBER"
+        )
     if missing:
         return (
             False,
@@ -248,10 +314,13 @@ async def attempt_delivery(db: AsyncSession, delivery: NotificationDelivery) -> 
         delivery.last_error = None
         delivery.sent_at = now
         delivery.next_retry_at = None
+        if delivery.recipient_type == "customer" and delivery.enquiry_id:
+            enq = await db.get(CustomerEnquiry, delivery.enquiry_id)
+            if enq:
+                enq.whatsapp_summary_sent = True
     else:
         delivery.last_error = err
         if err and err.startswith("Pending external setup"):
-            # Keep explicitly in pending queue until credentials are supplied
             delivery.status = "pending"
             delivery.next_retry_at = None
         else:
@@ -266,6 +335,7 @@ async def attempt_delivery(db: AsyncSession, delivery: NotificationDelivery) -> 
         {
             "id": delivery.id,
             "channel": delivery.channel,
+            "recipient_type": delivery.recipient_type,
             "status": delivery.status,
             "enquiry_id": delivery.enquiry_id,
             "last_error": delivery.last_error,
@@ -280,11 +350,12 @@ async def enqueue_and_dispatch_owner_notifications(
     callback: CallbackRequest | None = None,
 ) -> list[NotificationDelivery]:
     """
-    Create persistent owner WhatsApp and SMS notification queue entries and
-    dispatch immediately if credentials exist; otherwise leave visibly pending.
+    Create persistent owner/quotation-team WhatsApp and SMS notification queue entries
+    and dispatch immediately if credentials exist; otherwise leave visibly pending.
     """
     settings = get_settings()
     store_setting = await db.get(StoreSetting, 1)
+    store_name = store_setting.store_name if store_setting else settings.store_name
     owner_phone_raw = (
         (store_setting.owner_phone if store_setting and store_setting.owner_phone else "")
         or settings.owner_phone_number
@@ -292,7 +363,7 @@ async def enqueue_and_dispatch_owner_notifications(
         or settings.manager_phone_number
     )
     recipient = normalize_indian_phone(owner_phone_raw, with_plus=True)
-    message_body = format_owner_enquiry_message(enquiry, callback=callback)
+    message_body = format_owner_enquiry_message(enquiry, callback=callback, store_name=store_name)
 
     whatsapp_enabled = store_setting.whatsapp_enabled if store_setting else True
     sms_enabled = store_setting.sms_enabled if store_setting else True
@@ -311,6 +382,7 @@ async def enqueue_and_dispatch_owner_notifications(
             callback_id=callback.id if callback else None,
             channel="whatsapp",
             provider="meta_cloud_api",
+            recipient_type="owner",
             recipient=recipient,
             message_body=message_body,
             payload=wa_payload,
@@ -336,6 +408,7 @@ async def enqueue_and_dispatch_owner_notifications(
             callback_id=callback.id if callback else None,
             channel="sms",
             provider=sms_provider,
+            recipient_type="owner",
             recipient=recipient,
             message_body=message_body,
             payload=sms_payload,
@@ -350,6 +423,74 @@ async def enqueue_and_dispatch_owner_notifications(
         await attempt_delivery(db, d)
 
     return deliveries
+
+
+async def enqueue_and_dispatch_customer_whatsapp(
+    db: AsyncSession,
+    enquiry: CustomerEnquiry,
+    whatsapp_number: str,
+    message_type: str = "requirement_summary",
+    custom_summary: str = "",
+) -> tuple[NotificationDelivery | None, bool, str]:
+    """
+    Dispatch a confirmed requirement summary or WhatsApp upload confirmation directly
+    to the customer's WhatsApp number via Meta Cloud API.
+    Returns (delivery_record, actually_sent, reason_if_not_sent).
+    """
+    settings = get_settings()
+    store_setting = await db.get(StoreSetting, 1)
+    store_name = store_setting.store_name if store_setting else settings.store_name
+    recipient = normalize_indian_phone(whatsapp_number, with_plus=True)
+
+    if not recipient:
+        enquiry.whatsapp_summary_sent = False
+        enquiry.follow_up_required = True
+        await db.commit()
+        return None, False, "Valid customer WhatsApp number is required."
+
+    enquiry.whatsapp_number = recipient
+    if store_setting and not store_setting.whatsapp_enabled:
+        enquiry.whatsapp_summary_sent = False
+        enquiry.follow_up_required = True
+        await db.commit()
+        return None, False, "WhatsApp integration is disabled in shop settings."
+
+    message_body = format_customer_whatsapp_summary(
+        enquiry=enquiry,
+        store_name=store_name,
+        message_type=message_type,
+        custom_summary=custom_summary,
+    )
+    wa_payload = build_whatsapp_payload(
+        recipient_e164=recipient,
+        message_body=message_body,
+        enquiry=enquiry,
+        template_name=settings.whatsapp_customer_template_name,
+    )
+    delivery = NotificationDelivery(
+        enquiry_id=enquiry.id,
+        channel="whatsapp",
+        provider="meta_cloud_api",
+        recipient_type="customer",
+        recipient=recipient,
+        message_body=message_body,
+        payload=wa_payload,
+        status="pending",
+    )
+    db.add(delivery)
+    await db.commit()
+    await db.refresh(delivery)
+
+    updated = await attempt_delivery(db, delivery)
+    sent_ok = updated.status == "sent"
+    if sent_ok:
+        enquiry.whatsapp_summary_sent = True
+    else:
+        enquiry.whatsapp_summary_sent = False
+        enquiry.follow_up_required = True
+    await db.commit()
+    await db.refresh(enquiry)
+    return updated, sent_ok, updated.last_error or ""
 
 
 async def process_retry_queue(db: AsyncSession) -> int:

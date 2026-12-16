@@ -25,7 +25,6 @@ def _infer_language(texts: list[str]) -> str:
     if not joined.strip():
         return "hinglish"
     if any("\u0900" <= ch <= "\u097f" for ch in joined):
-        # Mix of Devanagari + Latin words = Hinglish, else Hindi
         latin_words = [w for w in joined.split() if w.isascii() and w.isalpha()]
         return "hinglish" if len(latin_words) >= 3 else "hindi"
     hinglish_markers = {
@@ -34,6 +33,7 @@ def _infer_language(texts: list[str]) -> str:
         "kitna",
         "kitne",
         "milega",
+        "milegi",
         "chahiye",
         "aapko",
         "aapka",
@@ -47,6 +47,23 @@ def _infer_language(texts: list[str]) -> str:
         "bhaiya",
         "kripya",
         "dhanyavaad",
+        "shukriya",
+        "bijli",
+        "pankha",
+        "taar",
+        "bhej",
+        "dijiye",
+        "bataiye",
+        "batao",
+        "haan",
+        "nahi",
+        "theek",
+        "bilkul",
+        "bahut",
+        "badhiya",
+        "sir",
+        "mam",
+        "ji",
     }
     words = set(joined.split())
     if words & hinglish_markers:
@@ -60,11 +77,25 @@ async def _generate_gemini_summary(transcript_lines: list[str]) -> dict[str, Any
         return None
     convo = "\n".join(transcript_lines[-40:])
     prompt = (
-        "Analyze this Smart Dukaan customer care phone call transcript and return ONLY a compact JSON object "
-        "with keys: summary (1-2 crisp sentences in English/Hinglish), sentiment (positive|neutral|concerned|urgent), "
-        "should_create_enquiry (boolean: true if customer asked about buying or checking any specific product/service), "
-        "customer_name (string, or 'Caller' if unknown), product_interested (string), "
-        "budget_inr (number or null), requirement (string), action_required (string).\n\n"
+        "Analyze this Electrical Shop AI calling assistant phone call transcript and return ONLY a compact JSON object "
+        "with keys:\n"
+        "- summary (1-2 crisp sentences in English/Hinglish)\n"
+        "- sentiment (positive|neutral|concerned|urgent)\n"
+        "- should_create_enquiry (boolean: true if customer enquired about any electrical product, quotation, or shop follow-up)\n"
+        "- customer_name (string, or 'Caller' if unknown)\n"
+        "- whatsapp_number (string, or '' if not provided)\n"
+        "- product_interested (string summarizing requested electrical products)\n"
+        "- brand_preference (string, or '')\n"
+        "- quantity (integer >= 1)\n"
+        "- quantity_text (string, e.g. '20 LED panel lights + 10 ceiling fans')\n"
+        "- specifications (string: wattage, size, rating, model, sq mm, etc.)\n"
+        "- project_application (string: home, office, site, etc.)\n"
+        "- delivery_location (string: city or area)\n"
+        "- additional_instructions (string)\n"
+        "- customer_confirmed (boolean: true if customer confirmed repeated summary)\n"
+        "- follow_up_required (boolean)\n"
+        "- requirement (string)\n"
+        "- action_required (string, e.g. 'Quotation executive to share quote').\n\n"
         f"TRANSCRIPT:\n{convo}"
     )
     try:
@@ -94,7 +125,7 @@ async def finalize_call_session(
     hangup_cause: str | None = None,
     error_message: str | None = None,
 ) -> None:
-    """Persist call duration, language, AI summary, and auto-capture missed enquiry if needed."""
+    """Persist call duration, language, AI summary, and auto-capture unlogged electrical enquiry if needed."""
     async with AsyncSessionLocal() as db:
         session = await db.get(CallSession, call_session_id)
         if session is None:
@@ -159,7 +190,6 @@ async def finalize_call_session(
                 )
             session.customer_sentiment = session.customer_sentiment or "neutral"
 
-        # Ensure an enquiry & owner notification are generated if customer meaningfully inquired
         existing_enq_res = await db.execute(
             select(CustomerEnquiry).where(CustomerEnquiry.call_session_id == session.id)
         )
@@ -173,7 +203,11 @@ async def finalize_call_session(
                 next_num = 10001 + int(max_res.scalar_one() or 0)
                 code = f"SD-{next_num}"
                 phone = normalize_indian_phone(session.caller_number) or session.caller_number
-                budget_val = parsed.get("budget_inr") if parsed else None
+                wa_raw = str((parsed.get("whatsapp_number") if parsed else "") or "")
+                wa_clean = normalize_indian_phone(wa_raw) or wa_raw.strip()
+                qty_int = 1
+                if parsed and isinstance(parsed.get("quantity"), (int, float)):
+                    qty_int = max(1, int(parsed["quantity"]))
                 created_enquiry = CustomerEnquiry(
                     enquiry_code=code,
                     call_session_id=session.id,
@@ -181,12 +215,20 @@ async def finalize_call_session(
                         (parsed.get("customer_name") if parsed else None) or "Caller"
                     ),
                     phone_number=phone,
+                    whatsapp_number=wa_clean,
                     product_interested=str(
                         (parsed.get("product_interested") if parsed else None)
-                        or "Product Enquiry"
+                        or "Electrical Product Enquiry"
                     ),
-                    budget_inr=budget_val if isinstance(budget_val, (int, float)) else None,
-                    quantity=1,
+                    brand_preference=str((parsed.get("brand_preference") if parsed else "") or ""),
+                    quantity=qty_int,
+                    quantity_text=str((parsed.get("quantity_text") if parsed else "") or ""),
+                    specifications=str((parsed.get("specifications") if parsed else "") or ""),
+                    project_application=str((parsed.get("project_application") if parsed else "") or ""),
+                    delivery_location=str((parsed.get("delivery_location") if parsed else "") or ""),
+                    additional_instructions=str(
+                        (parsed.get("additional_instructions") if parsed else "") or ""
+                    ),
                     requirement=str(
                         (parsed.get("requirement") if parsed else None)
                         or caller_texts[0][:240]
@@ -194,9 +236,11 @@ async def finalize_call_session(
                     ai_summary=session.ai_summary or "",
                     action_required=str(
                         (parsed.get("action_required") if parsed else None)
-                        or "Owner follow-up"
+                        or "Quotation executive follow-up"
                     ),
                     callback_requested=session.transfer_status in {"failed", "unavailable"},
+                    customer_confirmed=bool(parsed and parsed.get("customer_confirmed")),
+                    follow_up_required=bool(parsed.get("follow_up_required", True)) if parsed else True,
                     status="new",
                 )
                 db.add(created_enquiry)

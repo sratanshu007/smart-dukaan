@@ -1,101 +1,231 @@
+from decimal import Decimal
+from unittest.mock import AsyncMock, patch
+
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.db.base import AsyncSessionLocal, init_db
-from app.db.models import NotificationDelivery, Product
-from app.db.seed import ensure_seed_data
+from app.db.models import CustomerEnquiry, NotificationDelivery, Product, StoreSetting
+from app.db.seed import LEGACY_ELECTRONICS_GREETING, ensure_seed_data
 from app.tools.store_tools import (
     ToolRuntimeContext,
-    check_stock,
-    compare_products,
     create_customer_enquiry,
-    get_product_details,
-    get_product_price,
+    execute_gemini_tool,
     get_store_information,
-    recommend_products,
     request_manager_callback,
-    search_products,
+    send_customer_whatsapp_summary,
 )
+from app.voice.prompts import build_smart_dukaan_system_instruction
 
 
-async def test_seeded_catalogue_and_all_store_tools() -> None:
+async def test_seeded_electrical_catalogue_tools_and_whatsapp_flow(monkeypatch) -> None:
     await init_db()
     async with AsyncSessionLocal() as db:
         await ensure_seed_data(db)
 
-        prods = list((await db.execute(select(Product))).scalars().all())
+        prods = list(
+            (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
+        )
         assert len(prods) >= 50
         categories = {p.category for p in prods}
         assert {
-            "Smartphones",
-            "Laptops",
-            "Televisions",
-            "Refrigerators",
-            "Air Conditioners",
-            "Washing Machines",
-            "Headphones",
-            "Smartwatches",
-            "Home Appliances",
-            "Accessories",
+            "LED Panel Lights",
+            "LED Bulbs & Battens",
+            "Ceiling & Exhaust Fans",
+            "Wires & Cables",
+            "MCB & Distribution Boards",
+            "Modular Switches & Sockets",
+            "Inverters & Stabilizers",
+            "Conduits & Accessories",
+            "Water Heaters & Geysers",
+            "Motors, Pumps & Industrial",
         }.issubset(categories)
 
-        # Scenario 1: 20 hazaar budget smartphone recommendation
-        rec = await recommend_products(db, "smartphone", max_budget_inr=20000)
-        assert rec["found_within_budget"] is True
-        assert len(rec["recommendations"]) >= 1
-        assert all(p["selling_price_inr"] <= 20000 for p in rec["recommendations"])
+        # Gemini live tools must omit pricing so assistant defers to quotation executive
+        search_res = await execute_gemini_tool(
+            "search_products",
+            {"query": "18W LED panel light Philips"},
+            ToolRuntimeContext(),
+        )
+        assert search_res["found"] is True
+        assert any("Philips" in p["brand"] and "18W" in p["name"] for p in search_res["products"])
+        assert all("selling_price_inr" not in p for p in search_res["products"])
+        assert all("mrp_formatted" not in p for p in search_res["products"])
 
-        # Scenario 2: Samsung 256 GB availability
-        stk = await check_stock(db, "Samsung 256 GB")
+        wire_res = await execute_gemini_tool(
+            "search_products",
+            {"query": "2.5 sq mm Polycab wire"},
+            ToolRuntimeContext(),
+        )
+        assert wire_res["found"] is True
+        assert any("2.5 sq mm" in p["name"] for p in wire_res["products"])
+
+        det = await execute_gemini_tool(
+            "get_product_details",
+            {"product_name_or_sku": "SD-LED-001"},
+            ToolRuntimeContext(),
+        )
+        assert det["found"] is True
+        assert "selling_price_inr" not in det["product"]
+
+        stk = await execute_gemini_tool(
+            "check_stock",
+            {"product_name_or_sku": "Crompton Energion 1200mm"},
+            ToolRuntimeContext(),
+        )
         assert stk["found"] is True
         assert stk["in_stock"] is True
-        assert "256" in stk["product_name"]
+        assert "selling_price_formatted" not in stk
 
-        # Final success test: Samsung phone price lookup
-        price_res = await get_product_price(db, "Samsung Galaxy M35")
-        assert price_res["found"] is True
-        assert price_res["primary_match"]["selling_price_inr"] > 0
-
-        # Details + Search
-        search_res = await search_products(db, query="1.5 ton split ac")
-        assert search_res["found"] is True
-        det = await get_product_details(db, "SD-PHN-001")
-        assert det["found"] is True
-
-        # Scenario 3: Compare Samsung vs Vivo
-        cmp_res = await compare_products(db, ["Samsung", "Vivo"], customer_priority="camera")
-        assert cmp_res["found"] is True
-        assert len(cmp_res["products_compared"]) >= 2
-
-        # Store info
+        # Store info covers all # BASIC SHOP INFORMATION items
         info = await get_store_information(db)
         assert info["store_name"] == "Smart Dukaan"
+        assert info["address"]
+        assert info["opening_hours"]
+        assert info["brands_dealt_in"]
+        assert info["delivery_availability"]
+        assert info["payment_options"]
+        assert info["business_info"]
+        assert len(info["available_categories"]) >= 10
 
-        # Enquiry + pending notification queue when credentials are missing
+        # Prompt integrity check
+        store = await db.get(StoreSetting, 1)
+        prompt = build_smart_dukaan_system_instruction(store, caller_number="+919876543210")
+        assert "Namaste! Smart Dukaan mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon." in prompt
+        assert "experienced female sales receptionist" in prompt
+        assert "Ask only one question at a time" in prompt
+        assert "Hamari quotation executive aapko exact pricing share kar dengi." in prompt
+        assert "+919876543210" in prompt
+
+        # Create structured enquiry with all # ENQUIRY MANAGEMENT fields
         ctx = ToolRuntimeContext(caller_number="+919876543210")
         enq = await create_customer_enquiry(
             db,
             ctx=ctx,
-            customer_name="Rahul",
-            product_interested="Samsung Galaxy M35 5G (128GB)",
-            budget_inr=20000,
-            requirement="Wants to buy a 5G phone under 20,000",
-            callback_requested=True,
+            customer_name="Ramesh Verma",
+            phone_number="+919876543210",
+            whatsapp_number="+919876543210",
+            product_interested="18W LED Panel Lights & Ceiling Fans",
+            brand_preference="Philips or Havells",
+            quantity=30,
+            quantity_text="20 LED panel lights + 10 ceiling fans",
+            specifications="18W round recessed cool daylight 6500K; 1200mm ceiling fans",
+            project_application="Office Renovation",
+            delivery_location="Sector 62, Noida",
+            additional_instructions="Need GST bill and delivery by Friday",
+            requirement="20x 18W LED panel lights (Philips/Havells) and 10 ceiling fans for Sector 62 Noida office",
+            customer_confirmed=True,
+            follow_up_required=True,
         )
         assert enq["saved"] is True
         assert enq["enquiry_id"].startswith("SD-")
+        assert enq["customer_confirmed"] is True
         assert all(n["status"] == "pending" for n in enq["notifications"])
 
-        # Manager callback
+        # Customer WhatsApp summary when credentials missing MUST NOT report sent=True
+        wa_pending = await send_customer_whatsapp_summary(
+            db,
+            ctx=ctx,
+            whatsapp_number="+919876543210",
+            enquiry_code=enq["enquiry_id"],
+        )
+        assert wa_pending["sent"] is False
+        assert wa_pending["status"] == "pending"
+        assert wa_pending["manual_follow_up_flagged"] is True
+
+        # Customer WhatsApp summary succeeds ONLY when Meta Cloud API returns 200
+        monkeypatch.setenv("WHATSAPP_ACCESS_TOKEN", "test_wa_token")
+        monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "1234567890")
+        get_settings.cache_clear()
+
+        class FakeResp:
+            status_code = 200
+            content = b'{"messages":[{"id":"wamid.test123"}]}'
+            text = content.decode()
+
+            def json(self):
+                return {"messages": [{"id": "wamid.test123"}]}
+
+        with patch("app.services.notifications.httpx.AsyncClient") as mock_client_cls:
+            mock_client = AsyncMock()
+            mock_client.post = AsyncMock(return_value=FakeResp())
+            mock_client_cls.return_value.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            wa_sent = await send_customer_whatsapp_summary(
+                db,
+                ctx=ctx,
+                whatsapp_number="+919876543210",
+                enquiry_code=enq["enquiry_id"],
+            )
+        get_settings.cache_clear()
+
+        assert wa_sent["sent"] is True
+        assert wa_sent["status"] == "sent"
+        assert wa_sent["provider_message_id"] == "wamid.test123"
+
+        saved_enq = (
+            await db.execute(
+                select(CustomerEnquiry).where(CustomerEnquiry.enquiry_code == enq["enquiry_id"])
+            )
+        ).scalar_one()
+        assert saved_enq.whatsapp_summary_sent is True
+        assert saved_enq.customer_confirmed is True
+        assert saved_enq.brand_preference == "Philips or Havells"
+        assert saved_enq.delivery_location == "Sector 62, Noida"
+
+        # Manager / quotation callback
         cb = await request_manager_callback(
             db,
             ctx=ctx,
-            customer_name="Rahul",
-            reason="Talk to store manager",
+            customer_name="Ramesh Verma",
+            reason="Talk to quotation executive",
             priority="high",
         )
         assert cb["scheduled"] is True
 
-        # Confirm notifications exist in DB with honest pending reason
         notif_rows = list((await db.execute(select(NotificationDelivery))).scalars().all())
-        assert len(notif_rows) >= 2
-        assert any("Pending external setup" in (n.last_error or "") for n in notif_rows)
+        assert any(n.recipient_type == "customer" and n.status == "sent" for n in notif_rows)
+        assert any(n.recipient_type == "owner" and "Pending external setup" in (n.last_error or "") for n in notif_rows)
+
+
+async def test_legacy_electronics_migration_cleanup() -> None:
+    await init_db()
+    async with AsyncSessionLocal() as db:
+        # Simulate pre-existing legacy consumer electronics DB state
+        db.add(
+            StoreSetting(
+                id=1,
+                store_name="Smart Dukaan",
+                address="Shop 1, Electronics Plaza",
+                greeting_text=LEGACY_ELECTRONICS_GREETING,
+            )
+        )
+        db.add(
+            Product(
+                sku="SD-PHN-001",
+                name="Legacy Smartphone",
+                brand="Samsung",
+                model="M35",
+                category="Smartphones",
+                price_inr=Decimal("20000"),
+                final_price_inr=Decimal("18000"),
+                stock_quantity=5,
+                in_stock=True,
+                is_demo_data=True,
+                is_active=True,
+            )
+        )
+        await db.commit()
+
+        await ensure_seed_data(db)
+
+        store = await db.get(StoreSetting, 1)
+        assert store is not None
+        assert "Main shop ki AI assistant bol rahi hoon" in store.greeting_text
+        assert store.brands_dealt_in
+
+        legacy_phone = (
+            await db.execute(select(Product).where(Product.sku == "SD-PHN-001"))
+        ).scalar_one_or_none()
+        assert legacy_phone is None

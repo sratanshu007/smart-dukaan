@@ -247,8 +247,8 @@ class PlivoGeminiCallBridge:
             "transferred": True,
             "target_manager": manager_phone,
             "instruction": (
-                "Briefly tell the customer in one polite sentence that you are connecting their call "
-                "to the Smart Dukaan manager right now and ask them to hold."
+                "Briefly tell the customer in one polite Hindi/Hinglish sentence that you are forwarding their call "
+                "to our quotation / human executive right now and ask them to hold."
             ),
         }
 
@@ -280,11 +280,12 @@ class PlivoGeminiCallBridge:
                     call_session_id=self.call_session_id,
                     customer_name="Caller (Transfer Failed)",
                     phone_number=self.caller_number,
-                    product_interested="Manager Escalation",
+                    product_interested="Human Team / Quotation Executive Escalation",
                     requirement=f"{reason}. {summary}".strip(),
                     ai_summary=f"Live transfer to {manager_phone} failed: {result.get('error')}",
-                    action_required="Urgent manager callback required",
+                    action_required="Urgent team / quotation executive callback required",
                     callback_requested=True,
+                    follow_up_required=True,
                     status="callback_pending",
                 )
                 db.add(enq)
@@ -325,7 +326,7 @@ class PlivoGeminiCallBridge:
                 if silent_secs >= 45.0:
                     if self.gemini:
                         await self.gemini.send_text_prompt(
-                            "Customer has been silent for a long time. Politely thank them for calling Smart Dukaan and say goodbye."
+                            "Customer has been silent for a long time. Politely thank them for calling and say goodbye warmly."
                         )
                     await asyncio.sleep(3.5)
                     await self.ws.close(code=1000)
@@ -334,7 +335,8 @@ class PlivoGeminiCallBridge:
                     self._last_silence_prompt_at = now
                     if self.gemini:
                         await self.gemini.send_text_prompt(
-                            "Customer has been quiet for 18 seconds. Gently ask once in Hindi/Hinglish if they are still on the line and how you can help."
+                            "Customer has been quiet for 18 seconds. Gently ask once in polite Hindi/Hinglish "
+                            "(in your female receptionist persona) if they are still on the line and how you can help."
                         )
         except asyncio.CancelledError:
             pass
@@ -369,7 +371,10 @@ class PlivoGeminiCallBridge:
             await self.ws.close(code=1011)
             return
 
-        system_instruction = build_smart_dukaan_system_instruction(store)
+        system_instruction = build_smart_dukaan_system_instruction(
+            store,
+            caller_number=self.caller_number,
+        )
         tool_ctx = ToolRuntimeContext(
             call_session_id=self.call_session_id,
             call_uuid=self.call_uuid,
@@ -458,7 +463,7 @@ class PlivoGeminiCallBridge:
                     digit = (data.get("dtmf") or {}).get("digit")
                     if digit == "0":
                         await self.gemini.send_text_prompt(
-                            "The customer pressed 0 on their keypad requesting to speak with a human manager."
+                            "The customer pressed 0 on their keypad requesting to speak with a human executive."
                         )
 
                 elif event == "stop":

@@ -123,10 +123,10 @@ export const EnquiriesPage: React.FC = () => {
               <thead>
                 <tr>
                   <th>Enquiry ID</th>
-                  <th>Customer</th>
-                  <th>Product & Budget</th>
-                  <th>AI Summary & Action</th>
-                  <th>Owner Alerts</th>
+                  <th>Customer & Contact</th>
+                  <th>Product, Brand & Specs</th>
+                  <th>Delivery & Notes</th>
+                  <th>Confirmation & WA</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -137,24 +137,62 @@ export const EnquiriesPage: React.FC = () => {
                       <td style={{ fontWeight: 700 }}>{e.enquiry_code}</td>
                       <td>
                         <div style={{ fontWeight: 600 }}>{e.customer_name}</div>
-                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{e.phone_number}</div>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{e.product_interested}</div>
                         <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          Budget: {e.budget_formatted || "Not specified"} · Qty: {e.quantity}
+                          Ph: {e.phone_number || "N/A"}
                         </div>
+                        {e.whatsapp_number && (
+                          <div style={{ fontSize: 12, color: "var(--brand-teal)" }}>
+                            WA: {e.whatsapp_number}
+                          </div>
+                        )}
                       </td>
-                      <td style={{ maxWidth: 280 }}>
-                        <div>{e.ai_summary || e.requirement}</div>
+                      <td style={{ maxWidth: 260 }}>
+                        <div style={{ fontWeight: 600 }}>{e.product_interested}</div>
+                        <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                          Qty: {e.quantity_text || e.quantity}
+                          {e.brand_preference ? ` · Brand: ${e.brand_preference}` : ""}
+                        </div>
+                        {e.specifications && (
+                          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                            Specs: {e.specifications}
+                          </div>
+                        )}
+                        {e.project_application && (
+                          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                            Use: {e.project_application}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ maxWidth: 260 }}>
+                        {e.delivery_location && (
+                          <div style={{ fontSize: 12.5, fontWeight: 600 }}>
+                            Location: {e.delivery_location}
+                          </div>
+                        )}
+                        <div style={{ fontSize: 12.5 }}>{e.ai_summary || e.requirement}</div>
+                        {e.additional_instructions && (
+                          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                            Notes: {e.additional_instructions}
+                          </div>
+                        )}
                         <div style={{ fontSize: 12, color: "var(--brand-orange)", marginTop: 4 }}>
                           Action: {e.action_required}
                         </div>
                       </td>
                       <td>
                         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                          <span className={e.customer_confirmed ? "badge badge-success" : "badge badge-warning"}>
+                            Confirmed: {e.customer_confirmed ? "Yes" : "No"}
+                          </span>
+                          <span className={e.whatsapp_summary_sent ? "badge badge-success" : "badge badge-muted"}>
+                            WA Summary: {e.whatsapp_summary_sent ? "Yes" : "No"}
+                          </span>
+                          <span className={e.follow_up_required ? "badge badge-teal" : "badge badge-muted"}>
+                            Follow-up: {e.follow_up_required ? "Yes" : "No"}
+                          </span>
                           {(e.notifications || []).map((n) => (
                             <span key={n.id} className={statusBadge(n.status)} title={n.last_error || ""}>
+                              {n.recipient_type === "customer" ? "cust-" : ""}
                               {n.channel}: {n.status}
                             </span>
                           ))}
@@ -278,7 +316,9 @@ export const EnquiriesPage: React.FC = () => {
                   notifications.map((n) => (
                     <tr key={n.id}>
                       <td>
-                        <div style={{ fontWeight: 600, textTransform: "uppercase" }}>{n.channel}</div>
+                        <div style={{ fontWeight: 600, textTransform: "uppercase" }}>
+                          {n.channel} ({n.recipient_type || "owner"})
+                        </div>
                         <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{n.provider}</div>
                       </td>
                       <td className="tabular">{n.recipient || "Not configured"}</td>

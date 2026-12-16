@@ -101,7 +101,7 @@ def build_transfer_xml(call_uuid: str, manager_phone: str, caller_id: str = "") 
     response = plivo.xml.ResponseElement()
     response.add(
         plivo.xml.SpeakElement(
-            "Kripya line par bane rahein. Aapki call Smart Dukaan manager se connect ki ja rahi hai.",
+            "Kripya line par bane rahein. Aapki call hamari team executive se connect ki ja rahi hai.",
             language="en-IN",
         )
     )
@@ -127,9 +127,9 @@ def build_dial_action_xml(dial_status: str) -> str:
 
     response.add(
         plivo.xml.SpeakElement(
-            "Maaf kijiye, hamare manager abhi kisi aur call par vyast hain. "
-            "Humne aapka callback request priority par save kar liya hai aur woh aapko jald wapas call karenge. "
-            "Smart Dukaan mein call karne ke liye dhanyavaad.",
+            "Maaf kijiye, hamari team executive abhi kisi aur call par vyast hain. "
+            "Humne aapka callback request priority par note kar liya hai aur woh aapko jald wapas call karengi. "
+            "Call karne ke liye dhanyavaad.",
             language="en-IN",
         )
     )

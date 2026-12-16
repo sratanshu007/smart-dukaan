@@ -100,12 +100,72 @@ export const SettingsPage: React.FC = () => {
               onChange={(e) => setSettings({ ...settings, support_email: e.target.value })}
             />
           </div>
+          <div className="split-grid">
+            <div>
+              <label style={{ fontSize: 12.5, fontWeight: 600 }}>Shop Contact Number</label>
+              <input
+                className="input"
+                value={settings.contact_number}
+                placeholder="+9198XXXXXXXX"
+                onChange={(e) => setSettings({ ...settings, contact_number: e.target.value })}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: 12.5, fontWeight: 600 }}>Official Shop WhatsApp Number</label>
+              <input
+                className="input"
+                value={settings.official_whatsapp_number}
+                placeholder="+9198XXXXXXXX"
+                onChange={(e) =>
+                  setSettings({ ...settings, official_whatsapp_number: e.target.value })
+                }
+              />
+            </div>
+          </div>
+          <div>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Brands Dealt In</label>
+            <textarea
+              className="textarea"
+              rows={2}
+              placeholder="Philips, Havells, Polycab, Crompton, Schneider Electric, Finolex, Anchor..."
+              value={settings.brands_dealt_in}
+              onChange={(e) => setSettings({ ...settings, brands_dealt_in: e.target.value })}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Delivery Availability</label>
+            <textarea
+              className="textarea"
+              rows={2}
+              value={settings.delivery_availability}
+              onChange={(e) =>
+                setSettings({ ...settings, delivery_availability: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Payment Options</label>
+            <input
+              className="input"
+              value={settings.payment_options}
+              onChange={(e) => setSettings({ ...settings, payment_options: e.target.value })}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>General Business Information</label>
+            <textarea
+              className="textarea"
+              rows={2}
+              value={settings.business_info}
+              onChange={(e) => setSettings({ ...settings, business_info: e.target.value })}
+            />
+          </div>
 
           <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "4px 0" }} />
-          <h3 style={{ margin: 0, fontSize: 16 }}>Human Transfer & Owner Notifications</h3>
+          <h3 style={{ margin: 0, fontSize: 16 }}>Quotation Team Transfer & Owner Alerts</h3>
 
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Manager Name</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Quotation Executive / Manager Name</label>
             <input
               className="input"
               value={settings.manager_name}
@@ -192,7 +252,9 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Opening Greeting</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>
+              Opening Greeting (supports <code>[SHOP NAME]</code> placeholder)
+            </label>
             <textarea
               className="textarea"
               rows={3}
@@ -228,7 +290,7 @@ export const SettingsPage: React.FC = () => {
             <textarea
               className="textarea"
               rows={3}
-              placeholder="e.g. Mention festive zero-cost EMI on purchases above ₹15,000..."
+              placeholder="e.g. Mention GST billing for contractors and bulk project orders..."
               value={settings.system_prompt_extra}
               onChange={(e) => setSettings({ ...settings, system_prompt_extra: e.target.value })}
             />

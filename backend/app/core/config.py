@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str = Field(default="", alias="WHATSAPP_PHONE_NUMBER_ID")
     whatsapp_api_version: str = Field(default="v21.0", alias="WHATSAPP_API_VERSION")
     whatsapp_template_name: str = Field(default="", alias="WHATSAPP_TEMPLATE_NAME")
+    whatsapp_customer_template_name: str = Field(
+        default="", alias="WHATSAPP_CUSTOMER_TEMPLATE_NAME"
+    )
 
     # Owner Notifications: India DLT SMS
     sms_provider: str = Field(default="msg91", alias="SMS_PROVIDER")
@@ -77,21 +80,39 @@ class Settings(BaseSettings):
     msg91_sender_id: str = Field(default="SMRTDU", alias="MSG91_SENDER_ID")
     plivo_sms_sender_id: str = Field(default="", alias="PLIVO_SMS_SENDER_ID")
 
-    # Store Defaults
+    # Store Defaults (Electrical Shop)
     store_name: str = Field(default="Smart Dukaan", alias="STORE_NAME")
     store_address: str = Field(
-        default="Shop No. 14, Ground Floor, Electronics Plaza, Sector 18, Noida, Uttar Pradesh 201301",
+        default="Shop No. 14, Ground Floor, Electrical Market, Sector 18, Noida, Uttar Pradesh 201301",
         alias="STORE_ADDRESS",
     )
     store_opening_hours: str = Field(
-        default="Monday to Sunday, 10:00 AM to 9:00 PM IST",
+        default="Monday to Saturday, 9:30 AM to 8:30 PM IST",
         alias="STORE_OPENING_HOURS",
     )
     store_support_email: str = Field(
         default="support@smartdukaan.in", alias="STORE_SUPPORT_EMAIL"
     )
+    store_contact_number: str = Field(default="", alias="STORE_CONTACT_NUMBER")
+    store_whatsapp_number: str = Field(default="", alias="STORE_WHATSAPP_NUMBER")
+    store_brands_dealt_in: str = Field(
+        default="Philips, Havells, Polycab, Crompton, Schneider Electric, Finolex, Anchor by Panasonic, Legrand, Orient Electric, Atomberg, Luminous, V-Guard, Racold, Syska",
+        alias="STORE_BRANDS_DEALT_IN",
+    )
+    store_delivery_availability: str = Field(
+        default="Local and site delivery available across NCR/city depending on order quantity and location; delivery schedule is confirmed along with the quotation.",
+        alias="STORE_DELIVERY_AVAILABILITY",
+    )
+    store_payment_options: str = Field(
+        default="UPI, Bank Transfer (NEFT/RTGS/IMPS), Cash, and Cheque / GST Billing for bulk and business orders.",
+        alias="STORE_PAYMENT_OPTIONS",
+    )
+    store_business_info: str = Field(
+        default="Retail and wholesale electrical goods supplier for residential, commercial, and contractor project requirements with GST billing.",
+        alias="STORE_BUSINESS_INFO",
+    )
     recording_notice_enabled: bool = Field(
-        default=True, alias="RECORDING_NOTICE_ENABLED"
+        default=False, alias="RECORDING_NOTICE_ENABLED"
     )
 
     @property

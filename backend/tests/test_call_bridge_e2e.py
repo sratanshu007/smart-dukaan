@@ -17,11 +17,12 @@ class FakeGeminiRunner:
     """
     Test double for the Gemini Live WebSocket transport while exercising
     the real CallBridge, AudioBridgeTranscoder, OutboundAudioPacer,
-    real SQLite/PostgreSQL database tools, enquiry capture, and notifications.
+    real database tools, electrical enquiry capture, WhatsApp follow-up, and notifications.
     """
 
     def __init__(self, model_name, voice_name, system_instruction, tool_ctx, callbacks) -> None:
         self.active_model = model_name
+        self.system_instruction = system_instruction
         self.tool_ctx = tool_ctx
         self.callbacks = callbacks
         self._task: asyncio.Task | None = None
@@ -50,55 +51,70 @@ class FakeGeminiRunner:
     async def _simulate_call(self) -> None:
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Namaste! Smart Dukaan mein aapka swagat hai. Main Smart Dukaan ka AI customer-care assistant hoon. Aapko kis product ya service ke baare mein jaankari chahiye?"
+            "Namaste! Smart Dukaan mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon. Bataiye, main aapki kya help kar sakti hoon?"
         )
-        # Emit 60ms of 24kHz PCM16 audio -> transcoded to 16kHz playAudio frames
         await self.callbacks.on_audio_24k(b"\x10\x02" * 1440)
         await self.callbacks.on_turn_complete()
 
         await asyncio.sleep(0.05)
-        await self.callbacks.on_input_transcript("20 hazaar ke andar koi achha Samsung phone hai?")
+        await self.callbacks.on_input_transcript(
+            "Mujhe 20 LED panel lights chahiye 18 watts ki Philips ya Havells mein, aur 10 ceiling fans bhi chahiye."
+        )
 
-        # Real DB tool call via store_tools
-        rec = await execute_gemini_tool(
-            "recommend_products",
-            {"category_or_need": "smartphone", "max_budget_inr": 20000, "brand_preference": "Samsung"},
+        # Real DB tool lookup
+        found = await execute_gemini_tool(
+            "search_products",
+            {"query": "18W LED panel light"},
             self.tool_ctx,
         )
         await self.callbacks.on_tool_event(
-            "recommend_products",
-            {"category_or_need": "smartphone", "max_budget_inr": 20000, "brand_preference": "Samsung"},
-            rec,
+            "search_products",
+            {"query": "18W LED panel light"},
+            found,
         )
 
-        # Save real enquiry + generate owner notifications
+        # Save confirmed electrical enquiry + generate owner alerts
         enq = await execute_gemini_tool(
             "create_customer_enquiry",
             {
                 "customer_name": "Rahul",
-                "product_interested": "Samsung Galaxy M35 5G (128GB)",
-                "budget_inr": 20000,
-                "requirement": "Wants a 5G Samsung phone under 20,000",
-                "callback_requested": True,
+                "whatsapp_number": "+919876543210",
+                "product_interested": "18W LED Panel Lights & Ceiling Fans",
+                "brand_preference": "Philips or Havells",
+                "quantity": 30,
+                "quantity_text": "20 LED panel lights + 10 ceiling fans",
+                "specifications": "18W LED Panel Lights",
+                "delivery_location": "Noida",
+                "requirement": "20x 18W LED panel lights (Philips/Havells) and 10 ceiling fans",
+                "customer_confirmed": True,
+                "follow_up_required": True,
             },
             self.tool_ctx,
         )
         await self.callbacks.on_tool_event("create_customer_enquiry", {"customer_name": "Rahul"}, enq)
+
+        # Attempt customer WhatsApp summary follow-up (gracefully records pending without fake claim)
+        wa = await execute_gemini_tool(
+            "send_customer_whatsapp_summary",
+            {"whatsapp_number": "+919876543210", "enquiry_code": enq["enquiry_id"]},
+            self.tool_ctx,
+        )
+        await self.callbacks.on_tool_event("send_customer_whatsapp_summary", {"whatsapp_number": "+919876543210"}, wa)
 
         # Simulate barge-in interruption
         await self.callbacks.on_audio_24k(b"\x20\x03" * 1440)
         await asyncio.sleep(0.02)
         await self.callbacks.on_interrupted()
 
-        await self.callbacks.on_input_transcript("Mujhe manager se baat karni hai.")
+        await self.callbacks.on_input_transcript("Mujhe quotation executive se baat karni hai.")
         tr = await execute_gemini_tool(
             "transfer_to_manager",
-            {"reason": "Customer asked for store manager", "urgency": "high"},
+            {"reason": "Customer asked for quotation executive", "urgency": "high"},
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event("transfer_to_manager", {"reason": "Manager request"}, tr)
+        await self.callbacks.on_tool_event("transfer_to_manager", {"reason": "Executive request"}, tr)
         await self.callbacks.on_output_transcript(
-            "Maaf kijiye, manager abhi live transfer ke liye available nahi hain, maine aapka callback schedule kar diya hai."
+            "Maaf kijiye, hamari executive abhi live transfer ke liye available nahi hain, maine aapka callback schedule kar diya hai."
         )
 
 
@@ -111,7 +127,6 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
         "app.services.summary_service._generate_gemini_summary", return_value=None
     ):
         with TestClient(app) as client:
-            # 1. Plivo incoming call webhook
             ans = client.post(
                 "/api/plivo/answer",
                 data={"CallUUID": "e2e-call-500", "From": "+919876543210", "To": "+912240011223"},
@@ -119,7 +134,6 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
             assert ans.status_code == 200
             assert "<Stream" in ans.text
 
-            # 2. Plivo WebSocket bidirectional media stream
             received_events: list[dict] = []
             with client.websocket_connect(
                 "/api/plivo/ws/stream?call_uuid=e2e-call-500&caller=%2B919876543210"
@@ -135,12 +149,10 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                         }
                     )
                 )
-                # Stream 16kHz PCM16 caller audio frames
                 pcm_frame = base64.b64encode(b"\x01\x00" * 320).decode("ascii")
                 for _ in range(4):
                     ws.send_text(json.dumps({"event": "media", "media": {"payload": pcm_frame}}))
 
-                # Wait until all simulated turns and clearAudio complete
                 import time
 
                 deadline = time.monotonic() + 2.5
@@ -154,16 +166,13 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                     except Exception:
                         break
 
-                # Give background tool turn (transfer_to_manager) a moment to complete before stop
                 time.sleep(0.15)
                 ws.send_text(json.dumps({"event": "stop"}))
 
-            # Give server-side WebSocket finally block a moment to commit finalize_call_session
             time.sleep(0.2)
             assert any(e["event"] == "playAudio" for e in received_events)
             assert any(e["event"] == "clearAudio" for e in received_events)
 
-            # 3. Verify call, transcripts, enquiry, and pending owner alerts persisted
             async def _check_db() -> None:
                 async with AsyncSessionLocal() as db:
                     sess = (
@@ -172,7 +181,7 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                         )
                     ).scalar_one()
                     assert sess.status == "completed"
-                    assert sess.tool_calls_count == 3
+                    assert sess.tool_calls_count == 4
                     assert sess.ai_summary
 
                     turns = list(
@@ -197,6 +206,10 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                     ).scalar_one()
                     assert enq.customer_name == "Rahul"
                     assert enq.enquiry_code.startswith("SD-")
+                    assert enq.customer_confirmed is True
+                    assert enq.brand_preference == "Philips or Havells"
+                    assert enq.delivery_location == "Noida"
+                    assert enq.whatsapp_summary_sent is False
 
                     notifs = list(
                         (
@@ -209,7 +222,7 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                         .scalars()
                         .all()
                     )
-                    assert len(notifs) == 2
+                    assert len(notifs) == 3  # owner whatsapp + owner sms + customer whatsapp (pending)
                     assert all(n.status == "pending" for n in notifs)
 
             import asyncio as _asyncio

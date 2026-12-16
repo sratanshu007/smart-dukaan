@@ -96,8 +96,8 @@ Before signing off production readiness:
 - [ ] Plivo India account KYC approved, Indian DID assigned, `PUBLIC_BASE_URL` serving HTTPS/WSS from an India server.
 - [ ] `MANAGER_PHONE_NUMBER` and `OWNER_PHONE_NUMBER` configured in E.164 (`+91...`).
 - [ ] Dial the Smart Dukaan Plivo number from a mobile phone:
-  1. AI answers immediately with the exact Hindi/Hinglish greeting + recording notice.
-  2. Ask *"Samsung ka phone kitne ka milega?"* → AI calls `get_product_price` / `search_products` and speaks exact stored INR prices.
-  3. Ask *"20 hazaar ke andar koi achha phone hai?"* → AI calls `recommend_products` and recommends Samsung Galaxy M35 5G (128GB), Vivo T3 5G, OnePlus Nord CE 4 Lite 5G, etc.
-  4. Ask *"Mujhe manager se baat karni hai."* → AI calls `transfer_to_manager` and either bridges to `MANAGER_PHONE_NUMBER` via `<Dial>` or records a priority callback if unavailable/busy.
-  5. Hang up → Full transcript, AI summary, `SD-10001+` enquiry, and owner notification appear in the Smart Dukaan Admin Dashboard.
+  1. AI answers immediately with the exact Hindi/Hinglish greeting (`Namaste! Smart Dukaan mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon...`).
+  2. Ask *"Mujhe 20 LED panel lights chahiye, 18 watt ki, Philips ya Havells mein — rate kya lagega?"* → AI calls `search_products`, defers exact pricing to the quotation executive, and politely collects details one question at a time.
+  3. Confirm the repeated requirement summary → AI logs the complete structured enquiry (`SD-10001+`) via `create_customer_enquiry` and calls `send_customer_whatsapp_summary` if WhatsApp integration is configured (never falsely claiming delivery if unconfigured).
+  4. Ask *"Mujhe executive se baat karni hai."* → AI calls `transfer_to_manager` and either bridges to `MANAGER_PHONE_NUMBER` via `<Dial>` or records a priority callback if unavailable/busy.
+  5. Hang up → Full transcript, AI summary, `SD-10001+` enquiry, and owner/customer notification status appear in the Smart Dukaan Admin Dashboard.
