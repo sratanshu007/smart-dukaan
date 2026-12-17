@@ -1,14 +1,13 @@
 import React from "react";
 import {
-  Activity,
-  AlertTriangle,
   Bell,
   CheckCircle2,
+  Package,
   PhoneForwarded,
   PhoneIncoming,
   PhoneMissed,
-  Package,
   RefreshCw,
+  ShieldAlert,
 } from "lucide-react";
 import type { CallSession, CallbackRequest, CustomerEnquiry, SystemStatus } from "../types";
 
@@ -18,7 +17,10 @@ interface DashboardData {
     active_calls: number;
     completed_calls: number;
     missed_calls: number;
+    spam_filtered_calls?: number;
     total_enquiries: number;
+    qualified_leads?: number;
+    owner_messages?: number;
     pending_callbacks: number;
     pending_notifications: number;
     total_products: number;
@@ -39,11 +41,14 @@ interface Props {
 
 export const statusBadge = (st: string) => {
   const s = st.toLowerCase();
-  if (s === "completed" || s === "sent" || s === "converted") return "badge badge-success";
-  if (s === "in_progress" || s === "ringing" || s === "transferring" || s === "transferred")
+  if (s === "completed" || s === "sent" || s === "converted" || s === "qualified" || s === "genuine_lead")
+    return "badge badge-success";
+  if (s === "in_progress" || s === "ringing" || s === "transferring" || s === "transferred" || s === "owner_message")
     return "badge badge-teal";
-  if (s === "pending" || s === "callback_pending" || s === "new") return "badge badge-warning";
-  if (s === "missed" || s === "failed") return "badge badge-danger";
+  if (s === "pending" || s === "callback_pending" || s === "new" || s === "time_wasting")
+    return "badge badge-warning";
+  if (s === "missed" || s === "failed" || s === "ivr_spam" || s === "telemarketing")
+    return "badge badge-danger";
   return "badge badge-muted";
 };
 
@@ -69,9 +74,9 @@ export const OverviewPage: React.FC<Props> = ({
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Operations Overview</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Diffic Digital — Operations Overview</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Live Plivo PSTN voice bridge, Gemini native audio sessions, enquiries, and India telecom readiness
+            Live Plivo PSTN voice bridge, AI lead qualification, owner message capture, and spam/IVR termination
           </p>
         </div>
         <button className="btn" onClick={onRefresh}>
@@ -162,46 +167,46 @@ export const OverviewPage: React.FC<Props> = ({
             {m?.total_incoming_calls ?? 0}
           </div>
           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-            {m?.active_calls ?? 0} active right now
+            {m?.active_calls ?? 0} active · {m?.completed_calls ?? 0} completed
           </div>
         </div>
 
         <div className="card card-pad">
           <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)", fontSize: 13 }}>
-            <span>Completed / Transferred</span>
-            <Activity size={17} color="#15803d" />
-          </div>
-          <div className="tabular" style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>
-            {m?.completed_calls ?? 0}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-            {m?.missed_calls ?? 0} missed or failed
-          </div>
-        </div>
-
-        <div className="card card-pad">
-          <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)", fontSize: 13 }}>
-            <span>Customer Enquiries</span>
+            <span>Leads & Owner Messages</span>
             <Bell size={17} color="#ea580c" />
           </div>
           <div className="tabular" style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>
             {m?.total_enquiries ?? 0}
           </div>
           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-            {m?.pending_notifications ?? 0} owner alerts queued/pending
+            {m?.qualified_leads ?? 0} leads · {m?.owner_messages ?? 0} owner msgs
           </div>
         </div>
 
         <div className="card card-pad">
           <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)", fontSize: 13 }}>
-            <span>Manager Callbacks</span>
+            <span>Spam / IVR / Timepass Blocked</span>
+            <ShieldAlert size={17} color="#b91c1c" />
+          </div>
+          <div className="tabular" style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>
+            {m?.spam_filtered_calls ?? 0}
+          </div>
+          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+            {m?.missed_calls ?? 0} missed or failed calls
+          </div>
+        </div>
+
+        <div className="card card-pad">
+          <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)", fontSize: 13 }}>
+            <span>Owner Callbacks Pending</span>
             <PhoneForwarded size={17} color="#1d4ed8" />
           </div>
           <div className="tabular" style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>
             {m?.pending_callbacks ?? 0}
           </div>
           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-            {m?.total_products ?? 0} active catalogue items
+            {m?.pending_notifications ?? 0} alerts queued · {m?.total_products ?? 0} solutions
           </div>
         </div>
       </div>
@@ -238,45 +243,7 @@ export const OverviewPage: React.FC<Props> = ({
         </div>
       )}
 
-      {/* India Telecom & KYC Readiness */}
-      {status && (
-        <div className="card card-pad" style={{ marginBottom: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-            <h3 style={{ margin: 0, fontSize: 16 }}>India Telephony & KYC Compliance Checklist</h3>
-            <button className="btn btn-sm" onClick={() => onNavigate("diagnostics")}>
-              Open Readiness Console
-            </button>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
-            {status.plivo.compliance.india_requirements.map((req) => (
-              <div
-                key={req.code}
-                style={{
-                  border: "1px solid var(--border)",
-                  borderRadius: 10,
-                  padding: 12,
-                  background: "#f8fafc",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13.5 }}>
-                  <AlertTriangle size={15} color="#b45309" />
-                  {req.title}
-                </div>
-                <p style={{ margin: "6px 0 0", fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.45 }}>
-                  {req.detail}
-                </p>
-              </div>
-            ))}
-          </div>
-          {status.plivo.compliance.number_series_warning && (
-            <div className="badge badge-danger" style={{ marginTop: 12, borderRadius: 8, padding: "8px 12px" }}>
-              {status.plivo.compliance.number_series_warning}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Recent Calls & Recent Enquiries */}
+      {/* Recent Calls & Recent Leads */}
       <div className="split-grid">
         <div className="card">
           <div
@@ -288,7 +255,7 @@ export const OverviewPage: React.FC<Props> = ({
               alignItems: "center",
             }}
           >
-            <h3 style={{ margin: 0, fontSize: 16 }}>Recent Calls</h3>
+            <h3 style={{ margin: 0, fontSize: 16 }}>Recent Calls & Filtering</h3>
             <button className="btn btn-sm" onClick={() => onNavigate("calls")}>
               View All
             </button>
@@ -298,7 +265,7 @@ export const OverviewPage: React.FC<Props> = ({
               <thead>
                 <tr>
                   <th>Caller</th>
-                  <th>Status</th>
+                  <th>Classification</th>
                   <th>Duration</th>
                   <th>Summary</th>
                 </tr>
@@ -310,11 +277,13 @@ export const OverviewPage: React.FC<Props> = ({
                       <td>
                         <div style={{ fontWeight: 600 }}>{c.caller_number}</div>
                         <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          {c.detected_language}
+                          {c.detected_language} · {c.status}
                         </div>
                       </td>
                       <td>
-                        <span className={statusBadge(c.status)}>{c.status}</span>
+                        <span className={statusBadge(c.call_classification || c.status)}>
+                          {c.call_classification || c.status}
+                        </span>
                       </td>
                       <td className="tabular">{c.duration_seconds}s</td>
                       <td style={{ maxWidth: 230, color: "var(--text-secondary)" }}>
@@ -344,9 +313,9 @@ export const OverviewPage: React.FC<Props> = ({
               alignItems: "center",
             }}
           >
-            <h3 style={{ margin: 0, fontSize: 16 }}>Recent Enquiries</h3>
+            <h3 style={{ margin: 0, fontSize: 16 }}>Recent Leads & Owner Messages</h3>
             <button className="btn btn-sm" onClick={() => onNavigate("enquiries")}>
-              Manage Enquiries
+              Manage Leads
             </button>
           </div>
           <div className="table-wrap">
@@ -355,7 +324,7 @@ export const OverviewPage: React.FC<Props> = ({
                 <tr>
                   <th>ID</th>
                   <th>Customer</th>
-                  <th>Product / Budget</th>
+                  <th>Requirement</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -365,13 +334,16 @@ export const OverviewPage: React.FC<Props> = ({
                     <tr key={e.id} className="clickable" onClick={() => onNavigate("enquiries")}>
                       <td style={{ fontWeight: 700 }}>{e.enquiry_code}</td>
                       <td>
-                        <div>{e.customer_name}</div>
-                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{e.phone_number}</div>
+                        <div>{e.customer_name || "Not provided"}</div>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                          {e.phone_number || "No caller ID"}
+                        </div>
                       </td>
                       <td>
-                        <div>{e.product_interested}</div>
+                        <div>{e.product_interested || e.requirement_type || "Inquiry"}</div>
                         <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          {e.budget_formatted || "Budget N/A"}
+                          {e.requirement_type || "Application"}
+                          {e.platform_target ? ` · ${e.platform_target}` : ""}
                         </div>
                       </td>
                       <td>
@@ -382,7 +354,7 @@ export const OverviewPage: React.FC<Props> = ({
                 ) : (
                   <tr>
                     <td colSpan={4} style={{ textAlign: "center", color: "var(--text-muted)", padding: 28 }}>
-                      No customer enquiries captured yet.
+                      No qualified leads or owner messages captured yet.
                     </td>
                   </tr>
                 )}

@@ -24,7 +24,7 @@ SUPPORTED_LIVE_MODELS = [
 ]
 
 SUPPORTED_VOICES = [
-    {"name": "Kore", "style": "Warm, clear & polite female voice (Recommended for Electrical Shop)"},
+    {"name": "Kore", "style": "Warm, clear & polite female voice (Recommended for Diffic Digital)"},
     {"name": "Aoede", "style": "Friendly, expressive & bright female voice"},
     {"name": "Zephyr", "style": "Soft, polite & helpful female voice"},
     {"name": "Leda", "style": "Crisp & articulate female voice"},
@@ -44,6 +44,7 @@ class GeminiLiveCallbacks:
     on_output_transcript: Callable[[str], Awaitable[None]]
     on_tool_event: Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[None]]
     on_session_error: Callable[[str], Awaitable[None]]
+    on_end_call_marker: Callable[[str, str], Awaitable[None]] | None = None
 
 
 class GeminiLiveSessionRunner:
@@ -179,10 +180,20 @@ class GeminiLiveSessionRunner:
             if text:
                 await self.callbacks.on_input_transcript(text)
         if self._out_transcript_buf:
-            text = "".join(self._out_transcript_buf).strip()
+            raw_text = "".join(self._out_transcript_buf).strip()
             self._out_transcript_buf.clear()
-            if text:
-                await self.callbacks.on_output_transcript(text)
+            saw_end_marker = "[end_call]" in raw_text.lower()
+            clean_text = (
+                raw_text.replace("[END_CALL]", "")
+                .replace("[end_call]", "")
+                .strip()
+            )
+            if clean_text:
+                await self.callbacks.on_output_transcript(clean_text)
+            if saw_end_marker and self.callbacks.on_end_call_marker is not None:
+                await self.callbacks.on_end_call_marker(
+                    "ai_completed", "AI emitted [END_CALL] marker"
+                )
 
     async def _session_supervisor_loop(self) -> None:
         candidates = [self.requested_model] + [
@@ -214,8 +225,8 @@ class GeminiLiveSessionRunner:
                         self._greeted = True
                         await self.send_text_prompt(
                             "A customer has just connected on the phone call. "
-                            "Immediately welcome them now using your exact CALL OPENING greeting word-for-word, "
-                            "clearly speaking the exact shop name shown in CALL OPENING."
+                            "Immediately speak your exact CALL OPENING greeting word-for-word, "
+                            "starting cleanly with the company name shown in CALL OPENING."
                         )
 
                     await self._receive_loop(session)

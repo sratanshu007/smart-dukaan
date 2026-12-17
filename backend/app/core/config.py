@@ -9,20 +9,24 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ROOT_DIR = Path(__file__).resolve().parents[3]
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
-DEFAULT_STORE_NAME = "Shree DM Electric Company"
-DEFAULT_STORE_ADDRESS = "Coca-Cola Chauraha, Kanpur, Uttar Pradesh"
-DEFAULT_STORE_SUPPORT_EMAIL = "support@shreedmelectric.in"
+DEFAULT_STORE_NAME = "Diffic Digital"
+DEFAULT_STORE_ADDRESS = "Available Pan-India & Remote (Update office address in Agency Settings)"
+DEFAULT_STORE_SUPPORT_EMAIL = ""
 DEFAULT_DELIVERY_AVAILABILITY = (
-    "Local and site delivery available across Kanpur and nearby areas depending on "
-    "order quantity and location; delivery schedule is confirmed along with the quotation."
+    "End-to-end delivery for Android/iOS mobile apps, web applications, e-commerce, CRMs, dashboards, "
+    "and business workflow automations (WhatsApp, AI calling, chatbots, lead & invoice automation)."
 )
 
 _LEGACY_STORE_NAME_RE = re.compile(
-    r"^\s*smart[\s_-]*dukaan(?:\s*\([^)]*\))?(?:\s+ai\s+voice\s+care)?\s*$",
+    r"^\s*(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?)"
+    r"(?:\s*\([^)]*\))?(?:\s*[—-]?\s*ai\s+voice\s+care)?\s*$",
     re.IGNORECASE,
 )
-_LEGACY_INLINE_BRAND_RE = re.compile(r"smart[\s_-]*dukaan", re.IGNORECASE)
-_SHOP_PLACEHOLDER_RE = re.compile(r"\[SHOP\s*NAME\]", re.IGNORECASE)
+_LEGACY_INLINE_BRAND_RE = re.compile(
+    r"(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?)",
+    re.IGNORECASE,
+)
+_SHOP_PLACEHOLDER_RE = re.compile(r"\[(?:SHOP|COMPANY)\s*NAME\]", re.IGNORECASE)
 
 
 def is_legacy_store_name(value: str | None) -> bool:
@@ -33,7 +37,15 @@ def is_legacy_store_name(value: str | None) -> bool:
 def is_legacy_store_address(value: str | None) -> bool:
     low = (value or "").strip().lower()
     return not low or any(
-        marker in low for marker in ("electronics plaza", "sector 18", "noida")
+        marker in low
+        for marker in (
+            "electronics plaza",
+            "sector 18",
+            "noida",
+            "coca-cola chauraha",
+            "cocacola chauraha",
+            "kanpur",
+        )
     )
 
 
@@ -85,7 +97,7 @@ class Settings(BaseSettings):
 
     # App & Network
     app_name: str = Field(
-        default="Shree DM Electric Company — AI Voice Care", alias="APP_NAME"
+        default="Diffic Digital — AI Voice Assistant", alias="APP_NAME"
     )
     app_env: str = Field(default="development", alias="APP_ENV")
     host: str = Field(default="0.0.0.0", alias="HOST")
@@ -147,35 +159,43 @@ class Settings(BaseSettings):
     msg91_sender_id: str = Field(default="SMRTDU", alias="MSG91_SENDER_ID")
     plivo_sms_sender_id: str = Field(default="", alias="PLIVO_SMS_SENDER_ID")
 
-    # Store Defaults (Electrical Shop)
-    store_name: str = Field(default="Shree DM Electric Company", alias="STORE_NAME")
+    # Company Defaults (Diffic Digital — Apps & Business Automation)
+    store_name: str = Field(default="Diffic Digital", alias="STORE_NAME")
     store_address: str = Field(
-        default="Coca-Cola Chauraha, Kanpur, Uttar Pradesh",
+        default=DEFAULT_STORE_ADDRESS,
         alias="STORE_ADDRESS",
     )
     store_opening_hours: str = Field(
-        default="Monday to Saturday, 9:30 AM to 8:30 PM IST",
+        default="Monday to Saturday, 10:00 AM to 7:00 PM IST",
         alias="STORE_OPENING_HOURS",
     )
     store_support_email: str = Field(
-        default="support@shreedmelectric.in", alias="STORE_SUPPORT_EMAIL"
+        default="", alias="STORE_SUPPORT_EMAIL"
     )
     store_contact_number: str = Field(default="", alias="STORE_CONTACT_NUMBER")
     store_whatsapp_number: str = Field(default="", alias="STORE_WHATSAPP_NUMBER")
     store_brands_dealt_in: str = Field(
-        default="Philips, Havells, Polycab, Crompton, Schneider Electric, Finolex, Anchor by Panasonic, Legrand, Orient Electric, Atomberg, Luminous, V-Guard, Racold, Syska",
+        default=(
+            "Mobile Apps (Android & iOS), Web Applications, E-Commerce Platforms, "
+            "Custom Dashboards & CRMs, WhatsApp Automation, AI Voice Calling, "
+            "AI Chatbots, Lead Management, CRM Integrations, Invoice Automation"
+        ),
         alias="STORE_BRANDS_DEALT_IN",
     )
     store_delivery_availability: str = Field(
-        default="Local and site delivery available across Kanpur and nearby areas depending on order quantity and location; delivery schedule is confirmed along with the quotation.",
+        default=DEFAULT_DELIVERY_AVAILABILITY,
         alias="STORE_DELIVERY_AVAILABILITY",
     )
     store_payment_options: str = Field(
-        default="UPI, Bank Transfer (NEFT/RTGS/IMPS), Cash, and Cheque / GST Billing for bulk and business orders.",
+        default="Bank Transfer, UPI, and GST Invoicing (Exact pricing and terms shared after requirement review).",
         alias="STORE_PAYMENT_OPTIONS",
     )
     store_business_info: str = Field(
-        default="Retail and wholesale electrical goods supplier for residential, commercial, and contractor project requirements with GST billing.",
+        default=(
+            "Diffic Digital specializes in custom software applications (Android/iOS, Web, E-Commerce, "
+            "Dashboards, CRM) and business workflow automation (WhatsApp automation, AI calling, chatbots, "
+            "lead management, CRM integration, and invoice automation)."
+        ),
         alias="STORE_BUSINESS_INFO",
     )
     recording_notice_enabled: bool = Field(
@@ -204,16 +224,40 @@ class Settings(BaseSettings):
     @classmethod
     def _upgrade_legacy_email(cls, v: object) -> str:
         text = str(v or "").strip()
-        if not text or text.lower() == "support@smartdukaan.in":
+        if text.lower() in {"support@smartdukaan.in", "support@shreedmelectric.in"}:
             return DEFAULT_STORE_SUPPORT_EMAIL
+        return text
+
+    @field_validator("store_brands_dealt_in", mode="before")
+    @classmethod
+    def _upgrade_legacy_capabilities(cls, v: object) -> str:
+        text = str(v or "").strip()
+        if not text or any(b in text.lower() for b in ("havells", "polycab", "crompton", "finolex")):
+            return (
+                "Mobile Apps (Android & iOS), Web Applications, E-Commerce Platforms, "
+                "Custom Dashboards & CRMs, WhatsApp Automation, AI Voice Calling, "
+                "AI Chatbots, Lead Management, CRM Integrations, Invoice Automation"
+            )
         return text
 
     @field_validator("store_delivery_availability", mode="before")
     @classmethod
     def _upgrade_legacy_delivery(cls, v: object) -> str:
         text = str(v or "").strip()
-        if not text or "ncr/city" in text.lower():
+        if not text or "ncr/city" in text.lower() or "kanpur" in text.lower():
             return DEFAULT_DELIVERY_AVAILABILITY
+        return text
+
+    @field_validator("store_business_info", mode="before")
+    @classmethod
+    def _upgrade_legacy_business_info(cls, v: object) -> str:
+        text = str(v or "").strip()
+        if not text or "electrical goods supplier" in text.lower():
+            return (
+                "Diffic Digital specializes in custom software applications (Android/iOS, Web, E-Commerce, "
+                "Dashboards, CRM) and business workflow automation (WhatsApp automation, AI calling, chatbots, "
+                "lead management, CRM integration, and invoice automation)."
+            )
         return text
 
     @property

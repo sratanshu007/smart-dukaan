@@ -22,7 +22,7 @@ from app.db.models import (
     StoreSetting,
 )
 from app.services.notifications import enqueue_and_dispatch_owner_notifications
-from app.services.plivo_service import transfer_live_call
+from app.services.plivo_service import hangup_live_call, transfer_live_call
 from app.services.summary_service import finalize_call_session
 from app.tools.store_tools import ToolRuntimeContext
 from app.voice.gemini_live import GeminiLiveCallbacks, GeminiLiveSessionRunner
@@ -67,6 +67,9 @@ class PlivoGeminiCallBridge:
         self.stream_id: str | None = None
         self.gemini: GeminiLiveSessionRunner | None = None
         self._transfer_requested = False
+        self._end_call_requested = False
+        self._end_call_task: asyncio.Task[None] | None = None
+        self._turn_complete_event = asyncio.Event()
         self._closed = False
         self._last_silence_prompt_at = 0.0
         self._silence_task: asyncio.Task[None] | None = None
@@ -169,6 +172,7 @@ class PlivoGeminiCallBridge:
         )
 
     async def _handle_gemini_audio(self, pcm24k: bytes) -> None:
+        self._turn_complete_event.clear()
         converted = self.transcoder.gemini_pcm24k_to_plivo(pcm24k)
         if converted:
             await self.pacer.enqueue_audio(converted)
@@ -176,6 +180,7 @@ class PlivoGeminiCallBridge:
     async def _handle_gemini_turn_complete(self) -> None:
         await self.pacer.flush_remainder()
         self.transcoder.reset_outbound()
+        self._turn_complete_event.set()
 
     async def _handle_gemini_interrupted(self) -> None:
         self.transcoder.reset_outbound()
@@ -234,7 +239,7 @@ class PlivoGeminiCallBridge:
             return {
                 "status": "unavailable",
                 "transferred": False,
-                "message": "Telephony transfer credentials are not configured. Offer a manager callback via request_manager_callback.",
+                "message": "Live transfer is unavailable. Strictly follow Section 7 Message Taking Flow via record_owner_message_and_callback.",
             }
 
         self._transfer_requested = True
@@ -247,10 +252,85 @@ class PlivoGeminiCallBridge:
             "transferred": True,
             "target_manager": manager_phone,
             "instruction": (
-                "Briefly tell the customer in one polite Hindi/Hinglish sentence that you are forwarding their call "
-                "to our quotation / human executive right now and ask them to hold."
+                "Politely tell the caller you are connecting them now."
             ),
         }
+
+    async def _handle_end_call_request(
+        self, call_classification: str, reason: str
+    ) -> dict[str, Any]:
+        """Mark call classification and gracefully terminate the Plivo call after closing audio plays."""
+        allowed = {
+            "genuine_lead",
+            "owner_message",
+            "ivr_spam",
+            "telemarketing",
+            "time_wasting",
+            "caller_ended",
+            "ai_completed",
+        }
+        norm_class = call_classification if call_classification in allowed else "ai_completed"
+        reason_clean = (reason or "Call ended by AI assistant")[:190]
+
+        if self.call_session_id:
+            async with AsyncSessionLocal() as db:
+                sess = await db.get(CallSession, self.call_session_id)
+                if sess:
+                    sess.call_classification = norm_class
+                    sess.ended_by_ai = True
+                    sess.end_call_reason = reason_clean
+                    await db.commit()
+
+        await state_store.publish_event(
+            "call_ending",
+            {
+                "call_session_id": self.call_session_id,
+                "call_uuid": self.call_uuid,
+                "classification": norm_class,
+                "reason": reason_clean,
+            },
+        )
+
+        if not self._end_call_requested and not self._closed:
+            self._end_call_requested = True
+            self._end_call_task = asyncio.create_task(
+                self._execute_graceful_end_call(norm_class, reason_clean),
+                name=f"plivo-end-{self.call_uuid}",
+            )
+
+        return {
+            "ending": True,
+            "call_classification": norm_class,
+            "reason": reason_clean,
+            "instruction": "Wait silently; the phone line will disconnect automatically once closing speech finishes playing.",
+        }
+
+    async def _execute_graceful_end_call(self, classification: str, reason: str) -> None:
+        # Let Gemini's closing spoken turn finish generating + flush through Plivo pacer
+        await asyncio.sleep(0.8)
+        if not self._turn_complete_event.is_set():
+            try:
+                await asyncio.wait_for(self._turn_complete_event.wait(), timeout=4.5)
+            except asyncio.TimeoutError:
+                pass
+        await self.pacer.flush_remainder()
+        await self.pacer.send_checkpoint_and_wait("pre_end_call", timeout=4.0)
+        await asyncio.sleep(0.35)
+
+        if not self.is_diagnostic:
+            await hangup_live_call(self.call_uuid)
+
+        self._closed = True
+        try:
+            await self.ws.close(code=1000)
+        except Exception:
+            pass
+        logger.info(
+            "Graceful AI end_call completed call=%s class=%s reason=%s",
+            self.call_uuid,
+            classification,
+            reason,
+        )
 
     async def _execute_delayed_plivo_transfer(
         self, manager_phone: str, reason: str, urgency: str, summary: str
@@ -276,7 +356,7 @@ class PlivoGeminiCallBridge:
             # Record failed transfer callback & notify owner immediately
             async with AsyncSessionLocal() as db:
                 enq = CustomerEnquiry(
-                    enquiry_code=f"SD-TR-{self.call_session_id or 0}-{int(time.time()) % 10000}",
+                    enquiry_code=f"DD-TR-{self.call_session_id or 0}-{int(time.time()) % 10000}",
                     call_session_id=self.call_session_id,
                     customer_name="Caller (Transfer Failed)",
                     phone_number=self.caller_number,
@@ -335,8 +415,8 @@ class PlivoGeminiCallBridge:
                     self._last_silence_prompt_at = now
                     if self.gemini:
                         await self.gemini.send_text_prompt(
-                            "Customer has been quiet for 18 seconds. Gently ask once in polite Hindi/Hinglish "
-                            "(in your female receptionist persona) if they are still on the line and how you can help."
+                            "Customer has been quiet for 18 seconds. Gently ask once in their preferred language "
+                            "if they are still on the line and how Diffic Digital can assist with their application or automation need."
                         )
         except asyncio.CancelledError:
             pass
@@ -380,6 +460,7 @@ class PlivoGeminiCallBridge:
             call_uuid=self.call_uuid,
             caller_number=self.caller_number,
             transfer_handler=self._handle_transfer_request,
+            end_call_handler=self._handle_end_call_request,
         )
         callbacks = GeminiLiveCallbacks(
             on_audio_24k=self._handle_gemini_audio,
@@ -389,6 +470,7 @@ class PlivoGeminiCallBridge:
             on_output_transcript=lambda txt: self._append_turn("assistant", txt),
             on_tool_event=self._handle_tool_event,
             on_session_error=self._on_gemini_error,
+            on_end_call_marker=self._handle_end_call_request,
         )
         self.gemini = GeminiLiveSessionRunner(
             model_name=store.gemini_model if store else self.settings.gemini_live_model,
@@ -477,6 +559,8 @@ class PlivoGeminiCallBridge:
             self._closed = True
             if self._silence_task and not self._silence_task.done():
                 self._silence_task.cancel()
+            if self._end_call_task and not self._end_call_task.done():
+                self._end_call_task.cancel()
             await self.pacer.stop()
             if self.gemini:
                 await self.gemini.stop()

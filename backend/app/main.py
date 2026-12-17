@@ -61,7 +61,7 @@ settings = get_settings()
 app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
-    description="Real-time AI Phone Customer Care Agent for Shree DM Electric Company (Gemini Live API + Plivo Voice Streaming)",
+    description="Real-time AI Voice Assistant for Diffic Digital (Gemini Live API + Plivo Voice Streaming)",
     lifespan=lifespan,
 )
 
@@ -89,7 +89,7 @@ async def health() -> dict[str, Any]:
         db_ok = False
     return {
         "status": "ok" if db_ok else "degraded",
-        "service": "smart-dukaan-voice-agent",
+        "service": "diffic-digital-voice-agent",
         "database": "connected" if db_ok else "error",
         "redis": "connected" if state_store.redis_connected else "in_memory_fallback",
         "gemini_configured": bool(settings.gemini_api_key),

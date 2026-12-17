@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import time
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -13,12 +14,8 @@ from app.main import app
 from app.tools.store_tools import execute_gemini_tool
 
 
-class FakeGeminiRunner:
-    """
-    Test double for the Gemini Live WebSocket transport while exercising
-    the real CallBridge, AudioBridgeTranscoder, OutboundAudioPacer,
-    real database tools, electrical enquiry capture, WhatsApp follow-up, and notifications.
-    """
+class FakeGenuineLeadGeminiRunner:
+    """Simulates a Diffic Digital genuine business inquiry call + end_call execution."""
 
     def __init__(self, model_name, voice_name, system_instruction, tool_ctx, callbacks) -> None:
         self.active_model = model_name
@@ -51,99 +48,116 @@ class FakeGeminiRunner:
     async def _simulate_call(self) -> None:
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Namaste! Shree DM Electric Company mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon. Bataiye, main aapki kya help kar sakti hoon?"
+            "Hello! Thank you for calling Diffic Digital. I am your AI Assistant. "
+            "Could you please tell me what kind of application you want to build or what type of automation you need for your business?"
         )
         await self.callbacks.on_audio_24k(b"\x10\x02" * 1440)
         await self.callbacks.on_turn_complete()
 
         await asyncio.sleep(0.05)
         await self.callbacks.on_input_transcript(
-            "Mujhe 20 LED panel lights chahiye 18 watts ki Philips ya Havells mein, aur 10 ceiling fans bhi chahiye."
+            "We need a custom CRM web dashboard with WhatsApp automation for our leads."
         )
 
-        # Real DB tool lookup
         found = await execute_gemini_tool(
-            "search_products",
-            {"query": "18W LED panel light"},
+            "search_services",
+            {"query": "WhatsApp automation CRM"},
             self.tool_ctx,
         )
         await self.callbacks.on_tool_event(
-            "search_products",
-            {"query": "18W LED panel light"},
+            "search_services",
+            {"query": "WhatsApp automation CRM"},
             found,
         )
 
-        # Save confirmed electrical enquiry + generate owner alerts
-        enq = await execute_gemini_tool(
-            "create_customer_enquiry",
+        lead = await execute_gemini_tool(
+            "save_business_lead",
             {
-                "customer_name": "Rahul",
-                "whatsapp_number": "+919876543210",
-                "product_interested": "18W LED Panel Lights & Ceiling Fans",
-                "brand_preference": "Philips or Havells",
-                "quantity": 30,
-                "quantity_text": "20 LED panel lights + 10 ceiling fans",
-                "specifications": "18W LED Panel Lights",
-                "delivery_location": "Kanpur",
-                "requirement": "20x 18W LED panel lights (Philips/Havells) and 10 ceiling fans",
+                "customer_name": "Rahul Mehta",
+                "requirement_type": "Both",
+                "application_or_automation_details": "Custom CRM Dashboard & WhatsApp Automation",
+                "platform_target": "Web + WhatsApp Cloud API",
+                "business_problem": "Leads tracked manually on Excel cause missed follow-ups",
+                "expected_solution": "Auto-capture leads into CRM with WhatsApp notifications",
+                "important_features": "Pipeline, team assignment, automated reminders",
+                "requirement_summary": "Custom Web CRM with WhatsApp lead automation",
                 "customer_confirmed": True,
-                "follow_up_required": True,
+                "callback_requested": True,
             },
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event("create_customer_enquiry", {"customer_name": "Rahul"}, enq)
-
-        # Attempt customer WhatsApp summary follow-up (gracefully records pending without fake claim)
-        wa = await execute_gemini_tool(
-            "send_customer_whatsapp_summary",
-            {"whatsapp_number": "+919876543210", "enquiry_code": enq["enquiry_id"]},
-            self.tool_ctx,
-        )
-        await self.callbacks.on_tool_event("send_customer_whatsapp_summary", {"whatsapp_number": "+919876543210"}, wa)
+        await self.callbacks.on_tool_event("save_business_lead", {"customer_name": "Rahul Mehta"}, lead)
 
         # Simulate barge-in interruption
         await self.callbacks.on_audio_24k(b"\x20\x03" * 1440)
         await asyncio.sleep(0.02)
         await self.callbacks.on_interrupted()
 
-        await self.callbacks.on_input_transcript("Mujhe quotation executive se baat karni hai.")
-        tr = await execute_gemini_tool(
-            "transfer_to_manager",
-            {"reason": "Customer asked for quotation executive", "urgency": "high"},
+        await self.callbacks.on_output_transcript(
+            "Thank you! I have noted your requirements. The Diffic Digital team will contact you soon. Have a wonderful day!"
+        )
+        end_res = await execute_gemini_tool(
+            "end_call",
+            {"call_classification": "genuine_lead", "reason": "Confirmed business lead captured"},
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event("transfer_to_manager", {"reason": "Executive request"}, tr)
+        await self.callbacks.on_tool_event("end_call", {"call_classification": "genuine_lead"}, end_res)
+        await self.callbacks.on_turn_complete()
+
+
+class FakeSpamGeminiRunner(FakeGenuineLeadGeminiRunner):
+    """Simulates a telemarketing spam call immediately rejected and terminated via end_call."""
+
+    async def _simulate_call(self) -> None:
+        await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Maaf kijiye, hamari executive abhi live transfer ke liye available nahi hain, maine aapka callback schedule kar diya hai."
+            "Hello! Thank you for calling Diffic Digital. I am your AI Assistant."
         )
+        await self.callbacks.on_audio_24k(b"\x10\x02" * 960)
+        await self.callbacks.on_turn_complete()
+
+        await self.callbacks.on_input_transcript(
+            "Hi sir, we are calling from an insurance credit card promotional desk with an exclusive offer."
+        )
+        await self.callbacks.on_input_transcript("Please share your card details for activation.")
+        await self.callbacks.on_output_transcript(
+            "Thank you, but we are not interested at the moment. This is Diffic Digital's business inquiry line."
+        )
+        end_res = await execute_gemini_tool(
+            "end_call",
+            {"call_classification": "telemarketing", "reason": "Promotional sales call"},
+            self.tool_ctx,
+        )
+        await self.callbacks.on_tool_event("end_call", {"call_classification": "telemarketing"}, end_res)
+        await self.callbacks.on_turn_complete()
 
 
-def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
+def test_full_plivo_stream_websocket_lead_call_e2e(monkeypatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test_gemini_key")
     monkeypatch.setenv("ALLOW_UNSIGNED_DEV_WEBHOOKS", "true")
     get_settings.cache_clear()
 
-    with patch("app.voice.call_bridge.GeminiLiveSessionRunner", FakeGeminiRunner), patch(
+    with patch("app.voice.call_bridge.GeminiLiveSessionRunner", FakeGenuineLeadGeminiRunner), patch(
         "app.services.summary_service._generate_gemini_summary", return_value=None
     ):
         with TestClient(app) as client:
             ans = client.post(
                 "/api/plivo/answer",
-                data={"CallUUID": "e2e-call-500", "From": "+919876543210", "To": "+912240011223"},
+                data={"CallUUID": "e2e-call-dd-500", "From": "+919876543210", "To": "+912240011223"},
             )
             assert ans.status_code == 200
             assert "<Stream" in ans.text
 
             received_events: list[dict] = []
             with client.websocket_connect(
-                "/api/plivo/ws/stream?call_uuid=e2e-call-500&caller=%2B919876543210"
+                "/api/plivo/ws/stream?call_uuid=e2e-call-dd-500&caller=%2B919876543210"
             ) as ws:
                 ws.send_text(
                     json.dumps(
                         {
                             "event": "start",
                             "start": {
-                                "streamId": "e2e-stream-500",
+                                "streamId": "e2e-stream-dd-500",
                                 "mediaFormat": {"encoding": "audio/x-l16", "sampleRate": 16000},
                             },
                         }
@@ -153,23 +167,27 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                 for _ in range(4):
                     ws.send_text(json.dumps({"event": "media", "media": {"payload": pcm_frame}}))
 
-                import time
-
                 deadline = time.monotonic() + 2.5
                 while time.monotonic() < deadline:
                     try:
                         raw = ws.receive_text()
                         evt = json.loads(raw)
                         received_events.append(evt)
-                        if any(e["event"] == "clearAudio" for e in received_events):
+                        if evt.get("event") == "checkpoint":
+                            ws.send_text(
+                                json.dumps({"event": "playedStream", "name": evt.get("name")})
+                            )
                             break
                     except Exception:
                         break
 
                 time.sleep(0.15)
-                ws.send_text(json.dumps({"event": "stop"}))
+                try:
+                    ws.send_text(json.dumps({"event": "stop"}))
+                except Exception:
+                    pass
 
-            time.sleep(0.2)
+            time.sleep(0.25)
             assert any(e["event"] == "playAudio" for e in received_events)
             assert any(e["event"] == "clearAudio" for e in received_events)
 
@@ -177,11 +195,13 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                 async with AsyncSessionLocal() as db:
                     sess = (
                         await db.execute(
-                            select(CallSession).where(CallSession.call_uuid == "e2e-call-500")
+                            select(CallSession).where(CallSession.call_uuid == "e2e-call-dd-500")
                         )
                     ).scalar_one()
                     assert sess.status == "completed"
-                    assert sess.tool_calls_count == 4
+                    assert sess.call_classification == "genuine_lead"
+                    assert sess.ended_by_ai is True
+                    assert sess.tool_calls_count == 3
                     assert sess.ai_summary
 
                     turns = list(
@@ -204,12 +224,10 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                             )
                         )
                     ).scalar_one()
-                    assert enq.customer_name == "Rahul"
-                    assert enq.enquiry_code.startswith("SD-")
+                    assert enq.customer_name == "Rahul Mehta"
+                    assert enq.enquiry_code.startswith("DD-")
+                    assert enq.requirement_type == "Both"
                     assert enq.customer_confirmed is True
-                    assert enq.brand_preference == "Philips or Havells"
-                    assert enq.delivery_location == "Kanpur"
-                    assert enq.whatsapp_summary_sent is False
 
                     notifs = list(
                         (
@@ -222,11 +240,73 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                         .scalars()
                         .all()
                     )
-                    assert len(notifs) == 3  # owner whatsapp + owner sms + customer whatsapp (pending)
+                    assert len(notifs) == 2
                     assert all(n.status == "pending" for n in notifs)
 
-            import asyncio as _asyncio
+            asyncio.run(_check_db())
 
-            _asyncio.run(_check_db())
+    get_settings.cache_clear()
+
+
+def test_spam_telemarketing_end_call_creates_no_junk_lead(monkeypatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test_gemini_key")
+    monkeypatch.setenv("ALLOW_UNSIGNED_DEV_WEBHOOKS", "true")
+    get_settings.cache_clear()
+
+    with patch("app.voice.call_bridge.GeminiLiveSessionRunner", FakeSpamGeminiRunner), patch(
+        "app.services.summary_service._generate_gemini_summary", return_value=None
+    ):
+        with TestClient(app) as client:
+            with client.websocket_connect(
+                "/api/plivo/ws/stream?call_uuid=e2e-spam-900&caller=%2B919800000001"
+            ) as ws:
+                ws.send_text(
+                    json.dumps(
+                        {
+                            "event": "start",
+                            "start": {
+                                "streamId": "e2e-spam-stream",
+                                "mediaFormat": {"encoding": "audio/x-l16", "sampleRate": 16000},
+                            },
+                        }
+                    )
+                )
+                deadline = time.monotonic() + 2.5
+                while time.monotonic() < deadline:
+                    try:
+                        evt = json.loads(ws.receive_text())
+                        if evt.get("event") == "checkpoint":
+                            ws.send_text(
+                                json.dumps({"event": "playedStream", "name": evt.get("name")})
+                            )
+                            break
+                    except Exception:
+                        break
+                try:
+                    ws.send_text(json.dumps({"event": "stop"}))
+                except Exception:
+                    pass
+
+            time.sleep(0.25)
+
+            async def _check_spam_db() -> None:
+                async with AsyncSessionLocal() as db:
+                    sess = (
+                        await db.execute(
+                            select(CallSession).where(CallSession.call_uuid == "e2e-spam-900")
+                        )
+                    ).scalar_one()
+                    assert sess.call_classification == "telemarketing"
+                    assert sess.ended_by_ai is True
+                    enq = (
+                        await db.execute(
+                            select(CustomerEnquiry).where(
+                                CustomerEnquiry.call_session_id == sess.id
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    assert enq is None
+
+            asyncio.run(_check_spam_db())
 
     get_settings.cache_clear()

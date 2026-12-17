@@ -25,7 +25,7 @@ export const SettingsPage: React.FC = () => {
   }, []);
 
   if (!settings) {
-    return <div style={{ color: "var(--text-muted)" }}>Loading Shree DM Electric Company settings...</div>;
+    return <div style={{ color: "var(--text-muted)" }}>Loading Diffic Digital settings...</div>;
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -48,9 +48,9 @@ export const SettingsPage: React.FC = () => {
     <form onSubmit={handleSave}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>AI Voice, Business & Notification Settings</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>AI Voice Assistant, Agency & Escalation Settings</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Configure Shree DM Electric Company shop details, Gemini Live voice persona, human transfer routing, and owner alerts
+            Configure Diffic Digital profile, Gemini Live voice persona, call opening script, and owner message alerts
           </p>
         </div>
         <button className="btn btn-primary" type="submit" disabled={saving}>
@@ -66,9 +66,9 @@ export const SettingsPage: React.FC = () => {
 
       <div className="split-grid" style={{ alignItems: "start" }}>
         <div className="card card-pad" style={{ display: "grid", gap: 14 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>Business & Store Information</h3>
+          <h3 style={{ margin: 0, fontSize: 16 }}>Company Information</h3>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Store Name</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Company Name</label>
             <input
               className="input"
               value={settings.store_name}
@@ -76,7 +76,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Store Address</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Service Coverage / Office Address</label>
             <textarea
               className="textarea"
               rows={2}
@@ -85,7 +85,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Opening Hours</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Business Hours</label>
             <input
               className="input"
               value={settings.opening_hours}
@@ -93,7 +93,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Support Email</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Support / Inquiry Email</label>
             <input
               className="input"
               value={settings.support_email}
@@ -102,7 +102,7 @@ export const SettingsPage: React.FC = () => {
           </div>
           <div className="split-grid">
             <div>
-              <label style={{ fontSize: 12.5, fontWeight: 600 }}>Shop Contact Number</label>
+              <label style={{ fontSize: 12.5, fontWeight: 600 }}>Business Contact Number</label>
               <input
                 className="input"
                 value={settings.contact_number}
@@ -111,7 +111,7 @@ export const SettingsPage: React.FC = () => {
               />
             </div>
             <div>
-              <label style={{ fontSize: 12.5, fontWeight: 600 }}>Official Shop WhatsApp Number</label>
+              <label style={{ fontSize: 12.5, fontWeight: 600 }}>Official WhatsApp Number</label>
               <input
                 className="input"
                 value={settings.official_whatsapp_number}
@@ -123,17 +123,16 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Brands Dealt In</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Core Offerings (Apps & Automation)</label>
             <textarea
               className="textarea"
               rows={2}
-              placeholder="Philips, Havells, Polycab, Crompton, Schneider Electric, Finolex, Anchor..."
               value={settings.brands_dealt_in}
               onChange={(e) => setSettings({ ...settings, brands_dealt_in: e.target.value })}
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Delivery Availability</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Solution Delivery Scope</label>
             <textarea
               className="textarea"
               rows={2}
@@ -144,7 +143,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Payment Options</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Billing / Engagement Info</label>
             <input
               className="input"
               value={settings.payment_options}
@@ -152,7 +151,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>General Business Information</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>About Diffic Digital</label>
             <textarea
               className="textarea"
               rows={2}
@@ -162,10 +161,10 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "4px 0" }} />
-          <h3 style={{ margin: 0, fontSize: 16 }}>Quotation Team Transfer & Owner Alerts</h3>
+          <h3 style={{ margin: 0, fontSize: 16 }}>Owner Escalation & Lead Notifications</h3>
 
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Quotation Executive / Manager Name</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Owner / Human Team Label</label>
             <input
               className="input"
               value={settings.manager_name}
@@ -173,7 +172,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Manager Phone Number (E.164 e.g. +9198...)</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Owner / Callback Line (Optional E.164)</label>
             <input
               className="input"
               value={settings.manager_phone}
@@ -187,7 +186,7 @@ export const SettingsPage: React.FC = () => {
               checked={settings.manager_available}
               onChange={(e) => setSettings({ ...settings, manager_available: e.target.checked })}
             />
-            Manager currently available for live call transfers
+            Allow live transfer (unchecked = follow Section 7 Message Taking Flow when busy)
           </label>
 
           <div>
@@ -220,7 +219,7 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         <div className="card card-pad" style={{ display: "grid", gap: 14 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>Gemini Live Voice & Greeting</h3>
+          <h3 style={{ margin: 0, fontSize: 16 }}>Gemini Live Voice & Call Opening Script</h3>
           <div>
             <label style={{ fontSize: 12.5, fontWeight: 600 }}>Gemini Live Model</label>
             <select
@@ -253,11 +252,11 @@ export const SettingsPage: React.FC = () => {
 
           <div>
             <label style={{ fontSize: 12.5, fontWeight: 600 }}>
-              Opening Greeting (supports <code>[SHOP NAME]</code> placeholder)
+              Call Opening Script (supports <code>[COMPANY NAME]</code> placeholder)
             </label>
             <textarea
               className="textarea"
-              rows={3}
+              rows={4}
               value={settings.greeting_text}
               onChange={(e) => setSettings({ ...settings, greeting_text: e.target.value })}
             />
@@ -286,11 +285,11 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Additional Custom Shop Instructions</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Additional Custom Instructions</label>
             <textarea
               className="textarea"
               rows={3}
-              placeholder="e.g. Mention GST billing for contractors and bulk project orders..."
+              placeholder="Any extra Diffic Digital call instructions appended to the Master Prompt..."
               value={settings.system_prompt_extra}
               onChange={(e) => setSettings({ ...settings, system_prompt_extra: e.target.value })}
             />

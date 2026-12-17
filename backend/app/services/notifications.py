@@ -33,43 +33,59 @@ def normalize_indian_phone(phone: str | None, with_plus: bool = True) -> str:
 def format_owner_enquiry_message(
     enquiry: CustomerEnquiry,
     callback: CallbackRequest | None = None,
-    store_name: str = "Shree DM Electric Company",
+    store_name: str = "Diffic Digital",
 ) -> str:
-    phone_display = enquiry.phone_number or "Not available"
-    wa_display = enquiry.whatsapp_number or "Not provided"
-    qty_display = enquiry.quantity_text or (str(enquiry.quantity) if enquiry.quantity else "Not specified")
+    is_owner_msg = (
+        getattr(enquiry, "lead_category", "") == "owner_message"
+        or getattr(enquiry, "requirement_type", "") == "Owner Message"
+    )
+    header = (
+        f"{store_name.upper()} — OWNER MESSAGE"
+        if is_owner_msg
+        else f"{store_name.upper()} — NEW BUSINESS LEAD"
+    )
     action = enquiry.action_required or (
-        "Manager / Executive callback required"
+        "Owner / Team callback requested"
         if (enquiry.callback_requested or callback is not None)
-        else "Quotation executive follow-up"
+        else "Diffic Digital team follow-up"
     )
     lines = [
-        f"{store_name.upper()} — NEW ELECTRICAL ENQUIRY",
+        header,
         "",
-        f"Enquiry ID: {enquiry.enquiry_code}",
-        f"Customer: {enquiry.customer_name or 'Unknown Caller'}",
-        f"Phone: {phone_display}",
-        f"WhatsApp: {wa_display}",
-        f"Products: {enquiry.product_interested or 'General Electrical Enquiry'}",
-        f"Brand Preference: {enquiry.brand_preference or 'Any / Not specified'}",
-        f"Quantity: {qty_display}",
+        f"Lead ID: {enquiry.enquiry_code}",
+        f"Requirement Type: {getattr(enquiry, 'requirement_type', '') or 'General'}",
+        f"Customer: {enquiry.customer_name or 'Not provided'}",
+        f"Incoming Phone: {enquiry.phone_number or 'Not provided'}",
     ]
-    if enquiry.specifications:
-        lines.append(f"Specifications: {enquiry.specifications}")
-    if enquiry.project_application:
-        lines.append(f"Project/Application: {enquiry.project_application}")
-    if enquiry.delivery_location:
-        lines.append(f"Delivery Location: {enquiry.delivery_location}")
+    if getattr(enquiry, "alternate_phone", ""):
+        lines.append(f"Alternative Contact: {enquiry.alternate_phone}")
+    if getattr(enquiry, "email", ""):
+        lines.append(f"Email Address: {enquiry.email}")
+    if enquiry.product_interested:
+        lines.append(f"Details: {enquiry.product_interested}")
+    if getattr(enquiry, "platform_target", ""):
+        lines.append(f"Platform / Tools: {enquiry.platform_target}")
+    if getattr(enquiry, "business_problem", ""):
+        lines.append(f"Main Business Problem: {enquiry.business_problem}")
+    if getattr(enquiry, "expected_solution", ""):
+        lines.append(f"Expected Solution: {enquiry.expected_solution}")
+    if getattr(enquiry, "important_features", "") or enquiry.specifications:
+        lines.append(f"Important Features: {getattr(enquiry, 'important_features', '') or enquiry.specifications}")
+    if getattr(enquiry, "current_workflow_tools", ""):
+        lines.append(f"Current Workflow / Tools: {enquiry.current_workflow_tools}")
+    if getattr(enquiry, "customer_message", ""):
+        lines.append(f"Customer Message: {enquiry.customer_message}")
+    if enquiry.requirement and enquiry.requirement not in {
+        enquiry.product_interested,
+        getattr(enquiry, "customer_message", ""),
+    }:
+        lines.append(f"Summary: {enquiry.requirement}")
     if enquiry.additional_instructions:
-        lines.append(f"Additional Instructions: {enquiry.additional_instructions}")
-    if enquiry.budget_inr is not None:
-        lines.append(f"Stated Budget: ₹{int(round(float(enquiry.budget_inr))):,}")
+        lines.append(f"Additional Notes: {enquiry.additional_instructions}")
     lines.extend(
         [
-            f"Requirement: {enquiry.requirement or 'Customer enquired on call'}",
+            f"Callback Requested: {'Yes' if enquiry.callback_requested else 'No'}",
             f"Customer Confirmed: {'Yes' if enquiry.customer_confirmed else 'No'}",
-            f"WhatsApp Summary Sent: {'Yes' if enquiry.whatsapp_summary_sent else 'No'}",
-            f"Follow-up Required: {'Yes' if enquiry.follow_up_required else 'No'}",
             f"Status: {enquiry.status}",
             f"Action: {action}",
         ]
@@ -79,46 +95,43 @@ def format_owner_enquiry_message(
 
 def format_customer_whatsapp_summary(
     enquiry: CustomerEnquiry,
-    store_name: str = "Shree DM Electric Company",
+    store_name: str = "Diffic Digital",
     message_type: str = "requirement_summary",
     custom_summary: str = "",
 ) -> str:
-    customer_label = enquiry.customer_name or "Sir/Mam"
+    customer_label = enquiry.customer_name or "there"
     if message_type == "whatsapp_upload_prompt":
         return (
-            f"Namaste {customer_label}!\n"
+            f"Hello {customer_label}!\n"
             f"Thank you for calling *{store_name}*.\n\n"
-            "Please reply to this WhatsApp message with your electrical product list / requirement "
-            "(item names, wattage/size, preferred brands, quantities, and delivery location).\n\n"
+            "You can reply to this WhatsApp message with any extra project notes or reference documents.\n\n"
             f"Reference ID: *{enquiry.enquiry_code}*\n"
-            "Our quotation executive will review your requirement and share the quotation shortly."
+            "Our team will review your requirements and connect with you shortly."
         )
 
-    qty_display = enquiry.quantity_text or (str(enquiry.quantity) if enquiry.quantity else "As discussed")
     lines = [
-        f"Namaste {customer_label}!",
-        f"Thank you for contacting *{store_name}*. Here is your confirmed requirement summary:",
+        f"Hello {customer_label}!",
+        f"Thank you for contacting *{store_name}*. Here is your confirmed inquiry summary:",
         "",
-        f"*Enquiry ID:* {enquiry.enquiry_code}",
-        f"*Products:* {enquiry.product_interested or enquiry.requirement}",
-        f"*Quantity:* {qty_display}",
+        f"*Lead ID:* {enquiry.enquiry_code}",
+        f"*Type:* {getattr(enquiry, 'requirement_type', '') or 'Business Inquiry'}",
     ]
-    if enquiry.brand_preference:
-        lines.append(f"*Brand Preference:* {enquiry.brand_preference}")
-    if enquiry.specifications:
-        lines.append(f"*Specifications:* {enquiry.specifications}")
-    if enquiry.project_application:
-        lines.append(f"*Project / Application:* {enquiry.project_application}")
-    if enquiry.delivery_location:
-        lines.append(f"*Delivery Location:* {enquiry.delivery_location}")
-    if enquiry.additional_instructions:
-        lines.append(f"*Additional Notes:* {enquiry.additional_instructions}")
-    if custom_summary and custom_summary.strip() and custom_summary.strip() not in lines:
+    if enquiry.product_interested:
+        lines.append(f"*Details:* {enquiry.product_interested}")
+    if getattr(enquiry, "platform_target", ""):
+        lines.append(f"*Platform:* {enquiry.platform_target}")
+    if getattr(enquiry, "business_problem", ""):
+        lines.append(f"*Business Problem:* {enquiry.business_problem}")
+    if getattr(enquiry, "expected_solution", ""):
+        lines.append(f"*Expected Solution:* {enquiry.expected_solution}")
+    if getattr(enquiry, "important_features", ""):
+        lines.append(f"*Key Features:* {enquiry.important_features}")
+    if custom_summary and custom_summary.strip():
         lines.append(f"*Summary:* {custom_summary.strip()}")
     lines.extend(
         [
             "",
-            "Our quotation executive is reviewing your requirement and will share the exact quotation and product details shortly.",
+            "Our team will review your requirements and contact you shortly.",
         ]
     )
     return "\n".join(lines)
@@ -147,9 +160,9 @@ def build_whatsapp_payload(
                             {"type": "text", "text": enquiry.enquiry_code},
                             {"type": "text", "text": enquiry.customer_name or "Customer"},
                             {"type": "text", "text": enquiry.phone_number or "N/A"},
-                            {"type": "text", "text": enquiry.product_interested or "Electrical Items"},
-                            {"type": "text", "text": qty_str},
-                            {"type": "text", "text": enquiry.action_required or "Quotation follow-up"},
+                            {"type": "text", "text": enquiry.product_interested or "Business Inquiry"},
+                            {"type": "text", "text": getattr(enquiry, "requirement_type", "") or "Inquiry"},
+                            {"type": "text", "text": enquiry.action_required or "Diffic Digital follow-up"},
                         ],
                     }
                 ],

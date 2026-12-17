@@ -31,8 +31,8 @@ def build_answer_stream_xml(
     if not gemini_ready:
         response.add(
             plivo.xml.SpeakElement(
-                f"Namaste! {effective_store} mein aapka swagat hai. "
-                "Abhi hamara AI assistant technical maintenance par hai.",
+                f"Hello! Thank you for calling {effective_store}. "
+                "Our AI assistant is currently undergoing brief maintenance.",
                 language="en-IN",
             )
         )
@@ -86,7 +86,7 @@ def build_answer_stream_xml(
     # Safe non-silent fallback if stream terminates unexpectedly without hangup
     response.add(
         plivo.xml.SpeakElement(
-            f"{effective_store} mein call karne ke liye dhanyavaad. Namaste!",
+            f"Thank you for calling {effective_store}. Have a wonderful day!",
             language="en-IN",
         )
     )
@@ -182,6 +182,22 @@ async def transfer_live_call(call_uuid: str, manager_phone: str) -> dict[str, An
             "transferred": False,
             "error": str(exc),
         }
+
+
+async def hangup_live_call(call_uuid: str) -> dict[str, Any]:
+    """Terminate an active Plivo PSTN call via REST API after AI executes [END_CALL]."""
+    settings = get_settings()
+    if not call_uuid:
+        return {"hung_up": False, "reason": "Missing call_uuid"}
+    if not settings.plivo_auth_id or not settings.plivo_auth_token:
+        return {"hung_up": False, "reason": "Plivo credentials are not configured."}
+    try:
+        client = plivo.RestClient(settings.plivo_auth_id, settings.plivo_auth_token)
+        res = await asyncio.to_thread(client.calls.delete, call_uuid=call_uuid)
+        return {"hung_up": True, "plivo_response": str(res)}
+    except Exception as exc:
+        logger.warning("Plivo hangup failed for call_uuid=%s: %s", call_uuid, exc)
+        return {"hung_up": False, "error": str(exc)}
 
 
 def evaluate_india_compliance_readiness() -> dict[str, Any]:

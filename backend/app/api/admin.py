@@ -53,13 +53,13 @@ class ProductCreate(BaseModel):
     brand: str = Field(min_length=1, max_length=100)
     model: str = Field(min_length=1, max_length=120)
     category: str = Field(min_length=2, max_length=80)
-    price_inr: float = Field(gt=0)
+    price_inr: float = Field(default=0, ge=0)
     discount_percent: float = Field(default=0, ge=0, le=95)
-    discount_label: str = ""
-    stock_quantity: int = Field(default=0, ge=0)
+    discount_label: str = "Custom Scope & Quote"
+    stock_quantity: int = Field(default=1, ge=0)
     specifications: dict[str, Any] = Field(default_factory=dict)
     description: str = ""
-    warranty: str = "1 Year Manufacturer Warranty"
+    warranty: str = "Ongoing Team Support Options"
     highlights: list[str] = Field(default_factory=list)
 
 
@@ -68,7 +68,7 @@ class ProductUpdate(BaseModel):
     brand: str | None = None
     model: str | None = None
     category: str | None = None
-    price_inr: float | None = Field(default=None, gt=0)
+    price_inr: float | None = Field(default=None, ge=0)
     discount_percent: float | None = Field(default=None, ge=0, le=95)
     discount_label: str | None = None
     stock_quantity: int | None = Field(default=None, ge=0)
@@ -135,6 +135,9 @@ def _ser_call(c: CallSession) -> dict[str, Any]:
         "ended_at": c.ended_at.isoformat() if c.ended_at else None,
         "duration_seconds": c.duration_seconds,
         "hangup_cause": c.hangup_cause,
+        "call_classification": c.call_classification,
+        "ended_by_ai": c.ended_by_ai,
+        "end_call_reason": c.end_call_reason,
         "transfer_status": c.transfer_status,
         "transfer_target": c.transfer_target,
         "ai_summary": c.ai_summary,
@@ -152,8 +155,12 @@ def _ser_enquiry(e: CustomerEnquiry) -> dict[str, Any]:
         "call_session_id": e.call_session_id,
         "customer_name": e.customer_name,
         "phone_number": e.phone_number,
+        "alternate_phone": e.alternate_phone,
+        "email": e.email,
         "whatsapp_number": e.whatsapp_number,
+        "requirement_type": e.requirement_type,
         "product_interested": e.product_interested,
+        "platform_target": e.platform_target,
         "product_id": e.product_id,
         "brand_preference": e.brand_preference,
         "budget_inr": float(e.budget_inr) if e.budget_inr is not None else None,
@@ -161,6 +168,12 @@ def _ser_enquiry(e: CustomerEnquiry) -> dict[str, Any]:
         "quantity": e.quantity,
         "quantity_text": e.quantity_text,
         "specifications": e.specifications,
+        "business_problem": e.business_problem,
+        "expected_solution": e.expected_solution,
+        "important_features": e.important_features,
+        "current_workflow_tools": e.current_workflow_tools,
+        "customer_message": e.customer_message,
+        "lead_category": e.lead_category,
         "project_application": e.project_application,
         "delivery_location": e.delivery_location,
         "additional_instructions": e.additional_instructions,
@@ -340,6 +353,37 @@ async def get_dashboard_overview(
         or 0
     )
 
+    spam_filtered_count = int(
+        (
+            await db.execute(
+                select(func.count(CallSession.id)).where(
+                    CallSession.call_classification.in_(["ivr_spam", "telemarketing", "time_wasting"])
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    owner_msg_count = int(
+        (
+            await db.execute(
+                select(func.count(CustomerEnquiry.id)).where(
+                    CustomerEnquiry.lead_category == "owner_message"
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    qualified_leads_count = int(
+        (
+            await db.execute(
+                select(func.count(CustomerEnquiry.id)).where(
+                    CustomerEnquiry.lead_category != "owner_message"
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+
     active_calls_res = await db.execute(
         select(CallSession)
         .where(CallSession.status.in_(["ringing", "in_progress", "transferring"]))
@@ -362,7 +406,10 @@ async def get_dashboard_overview(
             "active_calls": active_calls_count,
             "completed_calls": completed_calls_count,
             "missed_calls": missed_calls_count,
+            "spam_filtered_calls": spam_filtered_count,
             "total_enquiries": enq_count,
+            "qualified_leads": qualified_leads_count,
+            "owner_messages": owner_msg_count,
             "pending_callbacks": cb_pending,
             "pending_notifications": notif_pending,
             "total_products": prod_count,
@@ -390,6 +437,12 @@ async def list_calls(
             )
         elif status == "completed":
             stmt = stmt.where(CallSession.status.in_(["completed", "transferred"]))
+        elif status == "spam_filtered":
+            stmt = stmt.where(
+                CallSession.call_classification.in_(["ivr_spam", "telemarketing", "time_wasting"])
+            )
+        elif status in {"genuine_lead", "owner_message", "ivr_spam", "telemarketing", "time_wasting"}:
+            stmt = stmt.where(CallSession.call_classification == status)
         else:
             stmt = stmt.where(CallSession.status == status)
     if search:
@@ -547,22 +600,26 @@ async def send_test_notification(
     max_res = await db.execute(select(func.max(CustomerEnquiry.id)))
     next_num = 10001 + int(max_res.scalar_one() or 0)
     enq = CustomerEnquiry(
-        enquiry_code=f"SD-{next_num}",
-        customer_name="Diagnostic Test Customer",
+        enquiry_code=f"DD-{next_num}",
+        customer_name="Diagnostic Test Lead",
         phone_number="+919999999999",
+        alternate_phone="+919888888888",
+        email="lead@example.com",
         whatsapp_number="+919999999999",
-        product_interested="18W LED Panel Lights & 1200mm Ceiling Fans",
-        brand_preference="Philips / Havells",
-        quantity=30,
-        quantity_text="20 LED panel lights + 10 ceiling fans",
-        specifications="18W Round 6500K Cool Daylight; 1200mm BLDC ceiling fans",
-        project_application="Office & Showroom Lighting",
-        delivery_location="Coca-Cola Chauraha, Kanpur",
-        additional_instructions="GST invoice required",
-        requirement="Diagnostic test quotation enquiry for LED panel lights and ceiling fans",
-        ai_summary="Test alert triggered from Admin Console for quotation executive workflow.",
-        action_required="Quotation executive verification only",
-        callback_requested=False,
+        requirement_type="Both",
+        product_interested="Custom Web CRM & WhatsApp Lead Automation",
+        platform_target="Web Dashboard + WhatsApp Cloud API",
+        business_problem="Manual lead tracking on spreadsheets causing slow follow-ups",
+        expected_solution="Centralized CRM with instant WhatsApp alerts and auto-followup",
+        important_features="Lead pipeline, multi-user roles, WhatsApp notifications",
+        current_workflow_tools="Google Sheets & manual WhatsApp",
+        lead_category="business_lead",
+        project_application="Both",
+        specifications="Lead pipeline, multi-user roles, WhatsApp notifications",
+        requirement="Custom Web CRM + WhatsApp lead automation to replace manual spreadsheets",
+        ai_summary="Diagnostic test lead triggered from Diffic Digital Admin Console.",
+        action_required="Diffic Digital team verification test",
+        callback_requested=True,
         customer_confirmed=True,
         follow_up_required=True,
         status="new",
@@ -756,7 +813,7 @@ async def diagnostic_voice_stream(websocket: WebSocket) -> None:
         websocket=websocket,
         call_uuid=call_uuid,
         caller_number="Admin-Diagnostic",
-        called_number="Shree-DM-Electric-Console",
+        called_number="Diffic-Digital-Console",
         is_diagnostic=True,
     )
     await bridge.run()

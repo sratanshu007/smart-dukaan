@@ -5,88 +5,56 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings, resolve_store_address, resolve_store_name
+from app.core.config import (
+    get_settings,
+    resolve_store_address,
+    resolve_store_name,
+)
 from app.db.models import Product, StoreSetting
 
 CATEGORY_SYNONYMS: dict[str, str] = {
-    "led panel": "LED Panel Lights",
-    "panel light": "LED Panel Lights",
-    "panel lights": "LED Panel Lights",
-    "panel": "LED Panel Lights",
-    "downlight": "LED Panel Lights",
-    "ceiling light": "LED Panel Lights",
-    "surface light": "LED Panel Lights",
-    "cob": "LED Panel Lights",
-    "bulb": "LED Bulbs & Battens",
-    "bulbs": "LED Bulbs & Battens",
-    "led bulb": "LED Bulbs & Battens",
-    "batten": "LED Bulbs & Battens",
-    "battens": "LED Bulbs & Battens",
-    "tube light": "LED Bulbs & Battens",
-    "tubelight": "LED Bulbs & Battens",
-    "flood light": "LED Bulbs & Battens",
-    "floodlight": "LED Bulbs & Battens",
-    "emergency bulb": "LED Bulbs & Battens",
-    "fan": "Ceiling & Exhaust Fans",
-    "fans": "Ceiling & Exhaust Fans",
-    "ceiling fan": "Ceiling & Exhaust Fans",
-    "ceiling fans": "Ceiling & Exhaust Fans",
-    "pankha": "Ceiling & Exhaust Fans",
-    "bldc": "Ceiling & Exhaust Fans",
-    "exhaust": "Ceiling & Exhaust Fans",
-    "exhaust fan": "Ceiling & Exhaust Fans",
-    "wire": "Wires & Cables",
-    "wires": "Wires & Cables",
-    "cable": "Wires & Cables",
-    "cables": "Wires & Cables",
-    "taar": "Wires & Cables",
-    "armoured": "Wires & Cables",
-    "frls": "Wires & Cables",
-    "mcb": "MCB & Distribution Boards",
-    "mcbs": "MCB & Distribution Boards",
-    "rccb": "MCB & Distribution Boards",
-    "elcb": "MCB & Distribution Boards",
-    "db": "MCB & Distribution Boards",
-    "db box": "MCB & Distribution Boards",
-    "distribution board": "MCB & Distribution Boards",
-    "isolator": "MCB & Distribution Boards",
-    "breaker": "MCB & Distribution Boards",
-    "switch": "Modular Switches & Sockets",
-    "switches": "Modular Switches & Sockets",
-    "socket": "Modular Switches & Sockets",
-    "sockets": "Modular Switches & Sockets",
-    "regulator": "Modular Switches & Sockets",
-    "modular": "Modular Switches & Sockets",
-    "plate": "Modular Switches & Sockets",
-    "metal box": "Modular Switches & Sockets",
-    "inverter": "Inverters & Stabilizers",
-    "inverters": "Inverters & Stabilizers",
-    "ups": "Inverters & Stabilizers",
-    "battery": "Inverters & Stabilizers",
-    "batteries": "Inverters & Stabilizers",
-    "stabilizer": "Inverters & Stabilizers",
-    "stabilizers": "Inverters & Stabilizers",
-    "conduit": "Conduits & Accessories",
-    "conduits": "Conduits & Accessories",
-    "pvc pipe": "Conduits & Accessories",
-    "pipe": "Conduits & Accessories",
-    "junction box": "Conduits & Accessories",
-    "casing": "Conduits & Accessories",
-    "extension": "Conduits & Accessories",
-    "extension board": "Conduits & Accessories",
-    "tape": "Conduits & Accessories",
-    "plug": "Conduits & Accessories",
-    "geyser": "Water Heaters & Geysers",
-    "geysers": "Water Heaters & Geysers",
-    "water heater": "Water Heaters & Geysers",
-    "immersion": "Water Heaters & Geysers",
-    "motor": "Motors, Pumps & Industrial",
-    "motors": "Motors, Pumps & Industrial",
-    "pump": "Motors, Pumps & Industrial",
-    "pumps": "Motors, Pumps & Industrial",
-    "water pump": "Motors, Pumps & Industrial",
-    "changeover": "Motors, Pumps & Industrial",
-    "industrial": "Motors, Pumps & Industrial",
+    "android": "Mobile Applications",
+    "ios": "Mobile Applications",
+    "mobile app": "Mobile Applications",
+    "mobile application": "Mobile Applications",
+    "flutter": "Mobile Applications",
+    "react native": "Mobile Applications",
+    "app": "Mobile Applications",
+    "web app": "Web Applications",
+    "web application": "Web Applications",
+    "website": "Web Applications",
+    "portal": "Web Applications",
+    "saas": "Web Applications",
+    "ecommerce": "E-Commerce Platforms",
+    "e-commerce": "E-Commerce Platforms",
+    "online store": "E-Commerce Platforms",
+    "shop": "E-Commerce Platforms",
+    "crm": "Custom CRM & Dashboards",
+    "dashboard": "Custom CRM & Dashboards",
+    "admin panel": "Custom CRM & Dashboards",
+    "erp": "Custom Software",
+    "custom software": "Custom Software",
+    "software": "Custom Software",
+    "desktop": "Custom Software",
+    "whatsapp": "WhatsApp Automation",
+    "whatsapp automation": "WhatsApp Automation",
+    "whatsapp bot": "WhatsApp Automation",
+    "ai calling": "AI Calling & Voice Agents",
+    "voice agent": "AI Calling & Voice Agents",
+    "voice assistant": "AI Calling & Voice Agents",
+    "calling agent": "AI Calling & Voice Agents",
+    "chatbot": "AI Chatbots",
+    "chatbots": "AI Chatbots",
+    "bot": "AI Chatbots",
+    "lead": "Lead & CRM Automation",
+    "lead management": "Lead & CRM Automation",
+    "crm integration": "Lead & CRM Automation",
+    "follow up": "Lead & CRM Automation",
+    "invoice": "Invoice & Workflow Automation",
+    "billing": "Invoice & Workflow Automation",
+    "workflow": "Invoice & Workflow Automation",
+    "automation": "Invoice & Workflow Automation",
+    "api": "Invoice & Workflow Automation",
 }
 
 STOPWORDS = {
@@ -96,45 +64,38 @@ STOPWORDS = {
     "ko",
     "mein",
     "me",
-    "wala",
-    "wali",
     "chahiye",
-    "dikhao",
     "batao",
     "bataiye",
     "hai",
     "hain",
     "kya",
+    "cost",
     "price",
-    "rate",
-    "kitne",
+    "pricing",
     "kitna",
-    "milega",
-    "milegi",
-    "available",
-    "achha",
-    "best",
-    "good",
-    "sir",
-    "mam",
-    "please",
-    "piece",
-    "pieces",
-    "nos",
-    "coil",
-    "coils",
-    "box",
-    "boxes",
-    "brand",
+    "kitne",
+    "days",
+    "timeline",
+    "budget",
+    "want",
+    "need",
+    "build",
+    "make",
+    "create",
+    "business",
+    "for",
+    "with",
     "and",
     "or",
     "the",
-    "for",
-    "with",
     "in",
     "is",
     "on",
     "of",
+    "please",
+    "sir",
+    "mam",
 }
 
 
@@ -164,11 +125,7 @@ def serialize_product(p: Product, include_pricing: bool = True) -> dict[str, Any
         "category": p.category,
         "stock_quantity": p.stock_quantity,
         "in_stock": p.in_stock and p.stock_quantity > 0,
-        "stock_status": (
-            f"In Stock ({p.stock_quantity} units available)"
-            if (p.in_stock and p.stock_quantity > 0)
-            else "Currently Out of Stock (Confirm availability with team)"
-        ),
+        "stock_status": "Available" if (p.in_stock and p.stock_quantity > 0) else "Unavailable",
         "specifications": p.specifications or {},
         "description": p.description,
         "warranty": p.warranty,
@@ -192,8 +149,8 @@ def serialize_product(p: Product, include_pricing: bool = True) -> dict[str, Any
         )
     else:
         data["pricing_policy"] = (
-            "Do NOT quote prices or discounts on the call; inform the customer that pricing "
-            "depends on brand, model, and quantity and our quotation executive will share exact pricing."
+            "The exact pricing and delivery timeline can only be confirmed after understanding "
+            "the customer's complete requirements."
         )
     return data
 
@@ -240,7 +197,7 @@ def _score_product(
         if tok in sku_low:
             score += 6.0
         if tok in brand_low:
-            score += 4.5
+            score += 4.0
         if tok in name_low:
             score += 3.5
         if tok in model_low:
@@ -365,7 +322,7 @@ async def get_store_info_dict(db: AsyncSession) -> dict[str, Any]:
     brand_res = await db.execute(
         select(Product.brand).where(Product.is_active.is_(True)).distinct()
     )
-    db_brands = sorted({b for b in brand_res.scalars().all() if b})
+    db_tracks = sorted({b for b in brand_res.scalars().all() if b})
 
     whatsapp_api_ready = bool(
         settings.whatsapp_access_token
@@ -375,24 +332,29 @@ async def get_store_info_dict(db: AsyncSession) -> dict[str, Any]:
 
     if setting is None:
         return {
+            "company_name": settings.store_name,
             "store_name": settings.store_name,
             "address": settings.store_address,
             "opening_hours": settings.store_opening_hours,
-            "contact_number": settings.store_contact_number or settings.plivo_phone_number or settings.owner_phone_number or "Not configured in shop knowledge base",
-            "official_whatsapp_number": settings.store_whatsapp_number or settings.owner_phone_number or "Not configured in shop knowledge base",
-            "support_email": settings.store_support_email,
+            "contact_number": settings.store_contact_number or settings.plivo_phone_number or settings.owner_phone_number or "Not configured",
+            "official_whatsapp_number": settings.store_whatsapp_number or settings.owner_phone_number or "Not configured",
+            "support_email": settings.store_support_email or "Not configured",
             "available_categories": categories,
-            "brands_dealt_in": settings.store_brands_dealt_in or ", ".join(db_brands),
+            "brands_dealt_in": settings.store_brands_dealt_in or ", ".join(db_tracks),
+            "core_offerings": settings.store_brands_dealt_in or ", ".join(db_tracks),
             "delivery_availability": settings.store_delivery_availability,
             "payment_options": settings.store_payment_options,
             "business_info": settings.store_business_info,
-            "manager_available": True,
+            "manager_available": False,
             "whatsapp_integration_configured": whatsapp_api_ready,
-            "pricing_policy": "Exact pricing depends on brand, model, and quantity; our quotation executive shares exact quotations.",
+            "pricing_policy": (
+                "The exact pricing and delivery timeline can only be confirmed after "
+                "understanding complete requirements."
+            ),
         }
 
-    configured_brands = (setting.brands_dealt_in or "").strip()
-    brands_summary = configured_brands if configured_brands else ", ".join(db_brands)
+    configured_offerings = (setting.brands_dealt_in or "").strip()
+    offerings_summary = configured_offerings if configured_offerings else ", ".join(db_tracks)
     contact_num = (
         (setting.contact_number or "").strip()
         or settings.store_contact_number
@@ -407,21 +369,28 @@ async def get_store_info_dict(db: AsyncSession) -> dict[str, Any]:
         or settings.owner_phone_number
         or contact_num
     )
+    company_name = resolve_store_name(setting.store_name, settings.store_name)
+    address = resolve_store_address(setting.address, settings.store_address)
 
     return {
-        "store_name": resolve_store_name(setting.store_name, settings.store_name),
-        "address": resolve_store_address(setting.address, settings.store_address),
+        "company_name": company_name,
+        "store_name": company_name,
+        "address": address,
         "opening_hours": setting.opening_hours or settings.store_opening_hours,
-        "contact_number": contact_num or "Not configured in shop knowledge base",
-        "official_whatsapp_number": wa_num or "Not configured in shop knowledge base",
-        "support_email": setting.support_email or settings.store_support_email,
+        "contact_number": contact_num or "Not configured",
+        "official_whatsapp_number": wa_num or "Not configured",
+        "support_email": setting.support_email or settings.store_support_email or "Not configured",
         "available_categories": categories,
-        "brands_dealt_in": brands_summary or "Not configured in shop knowledge base",
-        "delivery_availability": (setting.delivery_availability or "").strip() or "Not configured in shop knowledge base",
-        "payment_options": (setting.payment_options or "").strip() or "Not configured in shop knowledge base",
-        "business_info": (setting.business_info or "").strip() or "Not configured in shop knowledge base",
+        "brands_dealt_in": offerings_summary or "Applications & Business Automation",
+        "core_offerings": offerings_summary or "Applications & Business Automation",
+        "delivery_availability": (setting.delivery_availability or "").strip() or settings.store_delivery_availability,
+        "payment_options": (setting.payment_options or "").strip() or settings.store_payment_options,
+        "business_info": (setting.business_info or "").strip() or settings.store_business_info,
         "manager_name": setting.manager_name,
         "manager_available": bool(setting.manager_available and bool(setting.manager_phone)),
         "whatsapp_integration_configured": whatsapp_api_ready,
-        "pricing_policy": "Exact pricing depends on brand, model, and quantity; our quotation executive shares exact quotations.",
+        "pricing_policy": (
+            "The exact pricing and delivery timeline can only be confirmed after "
+            "understanding complete requirements."
+        ),
     }

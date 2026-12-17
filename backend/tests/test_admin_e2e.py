@@ -30,44 +30,45 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         # 4. Built React SPA is served on root /
         spa = client.get("/")
         assert spa.status_code == 200
-        assert "Shree DM Electric Company" in spa.text
+        assert "Diffic Digital" in spa.text
 
         # 5. Dashboard & Status
         dash = client.get("/api/admin/dashboard", headers=auth)
         assert dash.status_code == 200
-        assert dash.json()["metrics"]["total_products"] >= 50
+        assert dash.json()["metrics"]["total_products"] >= 10
+        assert "spam_filtered_calls" in dash.json()["metrics"]
 
         st = client.get("/api/admin/status", headers=auth)
         assert st.status_code == 200
         assert "gemini" in st.json() and "plivo" in st.json()
 
-        # 6. Product CRUD recalculates discounted INR price accurately
+        # 6. Solutions CRUD supports zero-priced service entries & optional internal estimates
         created = client.post(
             "/api/admin/products",
             headers=auth,
             json={
-                "sku": "SD-TEST-999",
-                "name": "Test LED Flood Light 100W",
-                "brand": "Philips",
-                "model": "Test-FL-100",
-                "category": "LED Bulbs & Battens",
-                "price_inr": 10000,
-                "discount_percent": 15,
-                "discount_label": "15% Project Deal",
-                "stock_quantity": 5,
+                "sku": "DD-TEST-999",
+                "name": "Custom ERP Dashboard",
+                "brand": "Application",
+                "model": "Web ERP",
+                "category": "Custom Software",
+                "price_inr": 0,
+                "discount_percent": 0,
+                "discount_label": "Custom Scope & Quote",
+                "stock_quantity": 1,
             },
         )
         assert created.status_code == 200
         pid = created.json()["product"]["id"]
-        assert created.json()["product"]["selling_price_inr"] == 8500.0
+        assert created.json()["product"]["selling_price_inr"] == 0.0
 
         updated = client.patch(
             f"/api/admin/products/{pid}",
             headers=auth,
-            json={"discount_percent": 20},
+            json={"discount_label": "Milestone Based Scope"},
         )
         assert updated.status_code == 200
-        assert updated.json()["product"]["selling_price_inr"] == 8000.0
+        assert updated.json()["product"]["discount_label"] == "Milestone Based Scope"
 
         deleted = client.delete(f"/api/admin/products/{pid}", headers=auth)
         assert deleted.status_code == 200
@@ -94,9 +95,10 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
             json={"manager_available": True, "gemini_voice": "Kore"},
         )
 
-        # 8. Test notification pipeline cleanly records pending when external keys absent
+        # 8. Test notification pipeline cleanly creates DD- lead & records pending when external keys absent
         notif_test = client.post("/api/admin/notifications/test", headers=auth)
         assert notif_test.status_code == 200
+        assert notif_test.json()["enquiry"]["enquiry_code"].startswith("DD-")
         assert len(notif_test.json()["deliveries"]) >= 1
         assert notif_test.json()["deliveries"][0]["status"] == "pending"
 

@@ -19,51 +19,39 @@ from app.services.notifications import (
 
 logger = logging.getLogger(__name__)
 
+NON_LEAD_CLASSIFICATIONS = {"ivr_spam", "telemarketing", "time_wasting"}
+
 
 def _infer_language(texts: list[str]) -> str:
     joined = " ".join(texts).lower()
     if not joined.strip():
-        return "hinglish"
+        return "english"
     if any("\u0900" <= ch <= "\u097f" for ch in joined):
         latin_words = [w for w in joined.split() if w.isascii() and w.isalpha()]
         return "hinglish" if len(latin_words) >= 3 else "hindi"
     hinglish_markers = {
         "namaste",
-        "hazaar",
-        "kitna",
-        "kitne",
-        "milega",
-        "milegi",
+        "mujhe",
         "chahiye",
-        "aapko",
-        "aapka",
-        "baat",
+        "batao",
+        "bataiye",
+        "banwana",
+        "karna",
         "karni",
         "kaise",
         "mein",
         "hain",
+        "hai",
         "achha",
-        "kaunsa",
-        "bhaiya",
-        "kripya",
-        "dhanyavaad",
-        "shukriya",
-        "bijli",
-        "pankha",
-        "taar",
-        "bhej",
-        "dijiye",
-        "bataiye",
-        "batao",
         "haan",
         "nahi",
         "theek",
         "bilkul",
-        "bahut",
-        "badhiya",
-        "sir",
-        "mam",
-        "ji",
+        "aap",
+        "aapko",
+        "hum",
+        "karwa",
+        "chahie",
     }
     words = set(joined.split())
     if words & hinglish_markers:
@@ -75,42 +63,43 @@ async def _generate_gemini_summary(transcript_lines: list[str]) -> dict[str, Any
     settings = get_settings()
     if not settings.gemini_api_key or not transcript_lines:
         return None
-    convo = "\n".join(transcript_lines[-40:])
+    convo = "\n".join(transcript_lines[-45:])
     prompt = (
-        "Analyze this Electrical Shop AI calling assistant phone call transcript and return ONLY a compact JSON object "
-        "with keys:\n"
-        "- summary (1-2 crisp sentences in English/Hinglish)\n"
+        "Analyze this Diffic Digital AI Voice Assistant incoming business inquiry call transcript "
+        "and return ONLY a compact JSON object following the Internal Lead Information Checklist.\n"
+        "Leave unprovided fields as empty string '' — NEVER invent missing details.\n"
+        "Keys:\n"
+        "- summary (1-2 crisp sentences)\n"
         "- sentiment (positive|neutral|concerned|urgent)\n"
-        "- should_create_enquiry (boolean: true if customer enquired about any electrical product, quotation, or shop follow-up)\n"
-        "- customer_name (string, or 'Caller' if unknown)\n"
-        "- whatsapp_number (string, or '' if not provided)\n"
-        "- product_interested (string summarizing requested electrical products)\n"
-        "- brand_preference (string, or '')\n"
-        "- quantity (integer >= 1)\n"
-        "- quantity_text (string, e.g. '20 LED panel lights + 10 ceiling fans')\n"
-        "- specifications (string: wattage, size, rating, model, sq mm, etc.)\n"
-        "- project_application (string: home, office, site, etc.)\n"
-        "- delivery_location (string: city or area)\n"
-        "- additional_instructions (string)\n"
-        "- customer_confirmed (boolean: true if customer confirmed repeated summary)\n"
+        "- call_classification (one of: genuine_lead, owner_message, ivr_spam, telemarketing, time_wasting, general_inquiry)\n"
+        "- should_create_lead (boolean: true ONLY for genuine_lead or owner_message; MUST be false for ivr_spam, telemarketing, time_wasting)\n"
+        "- customer_name (string)\n"
+        "- alternate_phone (string)\n"
+        "- email (string)\n"
+        "- requirement_type (one of: Application, Automation, Both, Owner Message, or '')\n"
+        "- application_or_automation_details (string)\n"
+        "- platform_target (string: Android/iOS/Web/Desktop/WhatsApp/CRM/etc.)\n"
+        "- business_problem (string)\n"
+        "- expected_solution (string)\n"
+        "- important_features (string)\n"
+        "- current_workflow_tools (string)\n"
+        "- customer_message (string, if caller asked for owner/human)\n"
+        "- callback_requested (boolean)\n"
+        "- customer_confirmed (boolean)\n"
         "- follow_up_required (boolean)\n"
-        "- requirement (string)\n"
-        "- action_required (string, e.g. 'Quotation executive to share quote').\n\n"
+        "- action_required (string)\n\n"
         f"TRANSCRIPT:\n{convo}"
     )
     try:
         client = genai.Client(api_key=settings.gemini_api_key)
-        resp = await asyncio.wait_for(
-            asyncio.to_thread(
-                client.models.generate_content,
-                model=settings.gemini_summary_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0.1,
-                ),
+        resp = await asyncio.to_thread(
+            client.models.generate_content,
+            model=settings.gemini_summary_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.1,
             ),
-            timeout=5.0,
         )
         raw = getattr(resp, "text", None) or ""
         return json.loads(raw)
@@ -125,7 +114,7 @@ async def finalize_call_session(
     hangup_cause: str | None = None,
     error_message: str | None = None,
 ) -> None:
-    """Persist call duration, language, AI summary, and auto-capture unlogged electrical enquiry if needed."""
+    """Persist call duration, classification, AI summary, and auto-capture valid Diffic Digital leads."""
     async with AsyncSessionLocal() as db:
         session = await db.get(CallSession, call_session_id)
         if session is None:
@@ -175,14 +164,26 @@ async def finalize_call_session(
         ]
         parsed = await _generate_gemini_summary(transcript_lines)
 
+        if parsed and parsed.get("call_classification"):
+            parsed_class = str(parsed["call_classification"]).strip()
+            if parsed_class in {
+                "genuine_lead",
+                "owner_message",
+                "ivr_spam",
+                "telemarketing",
+                "time_wasting",
+                "general_inquiry",
+            } and session.call_classification in {"genuine_inquiry", "ai_completed", ""}:
+                session.call_classification = parsed_class
+
         if parsed and parsed.get("summary"):
             session.ai_summary = str(parsed["summary"])
             session.customer_sentiment = str(parsed.get("sentiment") or "neutral")
         elif not session.ai_summary:
             if caller_texts:
                 session.ai_summary = (
-                    f"Call from {session.caller_number} ({session.duration_seconds}s). "
-                    f"Customer spoke about: {' | '.join(caller_texts[:3])[:260]}"
+                    f"Call from {session.caller_number} ({session.duration_seconds}s, {session.call_classification}). "
+                    f"Caller spoke about: {' | '.join(caller_texts[:3])[:260]}"
                 )
             else:
                 session.ai_summary = (
@@ -196,52 +197,59 @@ async def finalize_call_session(
         existing_enq = existing_enq_res.scalars().first()
 
         created_enquiry: CustomerEnquiry | None = None
-        if existing_enq is None and caller_texts:
-            should_create = bool(parsed and parsed.get("should_create_enquiry")) or len(caller_texts) >= 2
+        is_spam_or_junk = session.call_classification in NON_LEAD_CLASSIFICATIONS
+        if existing_enq is None and caller_texts and not is_spam_or_junk:
+            should_create = bool(parsed and parsed.get("should_create_lead")) or (
+                parsed is None and len(caller_texts) >= 2
+            )
             if should_create:
                 max_res = await db.execute(select(func.max(CustomerEnquiry.id)))
                 next_num = 10001 + int(max_res.scalar_one() or 0)
-                code = f"SD-{next_num}"
+                code = f"DD-{next_num}"
                 phone = normalize_indian_phone(session.caller_number) or session.caller_number
-                wa_raw = str((parsed.get("whatsapp_number") if parsed else "") or "")
-                wa_clean = normalize_indian_phone(wa_raw) or wa_raw.strip()
-                qty_int = 1
-                if parsed and isinstance(parsed.get("quantity"), (int, float)):
-                    qty_int = max(1, int(parsed["quantity"]))
+                alt_raw = str((parsed.get("alternate_phone") if parsed else "") or "")
+                alt_clean = normalize_indian_phone(alt_raw) or alt_raw.strip()
+                req_type = str((parsed.get("requirement_type") if parsed else "") or "Application")
+                lead_cat = (
+                    "owner_message"
+                    if (session.call_classification == "owner_message" or req_type == "Owner Message")
+                    else "business_lead"
+                )
+                details = str(
+                    (parsed.get("application_or_automation_details") if parsed else "")
+                    or ("Message for Owner" if lead_cat == "owner_message" else "Business Inquiry")
+                )
                 created_enquiry = CustomerEnquiry(
                     enquiry_code=code,
                     call_session_id=session.id,
-                    customer_name=str(
-                        (parsed.get("customer_name") if parsed else None) or "Caller"
-                    ),
+                    customer_name=str((parsed.get("customer_name") if parsed else "") or ""),
                     phone_number=phone,
-                    whatsapp_number=wa_clean,
-                    product_interested=str(
-                        (parsed.get("product_interested") if parsed else None)
-                        or "Electrical Product Enquiry"
-                    ),
-                    brand_preference=str((parsed.get("brand_preference") if parsed else "") or ""),
-                    quantity=qty_int,
-                    quantity_text=str((parsed.get("quantity_text") if parsed else "") or ""),
-                    specifications=str((parsed.get("specifications") if parsed else "") or ""),
-                    project_application=str((parsed.get("project_application") if parsed else "") or ""),
-                    delivery_location=str((parsed.get("delivery_location") if parsed else "") or ""),
-                    additional_instructions=str(
-                        (parsed.get("additional_instructions") if parsed else "") or ""
-                    ),
-                    requirement=str(
-                        (parsed.get("requirement") if parsed else None)
-                        or caller_texts[0][:240]
-                    ),
+                    alternate_phone=alt_clean,
+                    email=str((parsed.get("email") if parsed else "") or ""),
+                    requirement_type=req_type,
+                    product_interested=details,
+                    platform_target=str((parsed.get("platform_target") if parsed else "") or ""),
+                    business_problem=str((parsed.get("business_problem") if parsed else "") or ""),
+                    expected_solution=str((parsed.get("expected_solution") if parsed else "") or ""),
+                    important_features=str((parsed.get("important_features") if parsed else "") or ""),
+                    current_workflow_tools=str((parsed.get("current_workflow_tools") if parsed else "") or ""),
+                    customer_message=str((parsed.get("customer_message") if parsed else "") or ""),
+                    lead_category=lead_cat,
+                    project_application=req_type,
+                    specifications=str((parsed.get("important_features") if parsed else "") or ""),
+                    requirement=details or caller_texts[0][:240],
                     ai_summary=session.ai_summary or "",
                     action_required=str(
-                        (parsed.get("action_required") if parsed else None)
-                        or "Quotation executive follow-up"
+                        (parsed.get("action_required") if parsed else "")
+                        or "Diffic Digital team follow-up"
                     ),
-                    callback_requested=session.transfer_status in {"failed", "unavailable"},
+                    callback_requested=bool(
+                        (parsed and parsed.get("callback_requested"))
+                        or lead_cat == "owner_message"
+                    ),
                     customer_confirmed=bool(parsed and parsed.get("customer_confirmed")),
                     follow_up_required=bool(parsed.get("follow_up_required", True)) if parsed else True,
-                    status="new",
+                    status="callback_pending" if lead_cat == "owner_message" else "new",
                 )
                 db.add(created_enquiry)
 
@@ -257,6 +265,7 @@ async def finalize_call_session(
                 "call_session_id": session.id,
                 "call_uuid": session.call_uuid,
                 "status": session.status,
+                "call_classification": session.call_classification,
                 "duration_seconds": session.duration_seconds,
                 "ai_summary": session.ai_summary,
             },

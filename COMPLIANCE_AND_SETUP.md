@@ -1,4 +1,4 @@
-# Shree DM Electric Company — India Telephony, KYC & Production Go-Live Checklist
+# Diffic Digital — India Telephony, KYC & Production Go-Live Checklist
 
 This document details **verified external setup and regulatory requirements** needed to accept real incoming PSTN phone calls in India using Plivo + Google Gemini Live API + WhatsApp / DLT SMS.
 
@@ -28,7 +28,7 @@ Do **not** assume an existing personal Indian mobile number (+91 98xxxxxxxx) can
 
 4. **Mandatory Media Anchoring (Avoid Hangup Cause `4590`)**
    - TRAI regulations mandate that **both call legs and all voice media infrastructure stay physically inside India**.
-   - Host the Shree DM Electric Company FastAPI voice backend inside an **India cloud region** (e.g., AWS `ap-south-1` Mumbai, GCP `asia-south1` Mumbai, or Azure Central India).
+   - Host the Diffic Digital FastAPI voice backend inside an **India cloud region** (e.g., AWS `ap-south-1` Mumbai, GCP `asia-south1` Mumbai, or Azure Central India).
    - Bridging an Indian domestic call leg through a non-India server triggers Plivo hangup cause `4590` (`violates_media_anchoring`).
 
 ---
@@ -95,9 +95,8 @@ Before signing off production readiness:
 - [ ] `GEMINI_API_KEY` valid and `gemini-4-live` reachable in `/api/admin/status`.
 - [ ] Plivo India account KYC approved, Indian DID assigned, `PUBLIC_BASE_URL` serving HTTPS/WSS from an India server.
 - [ ] `MANAGER_PHONE_NUMBER` and `OWNER_PHONE_NUMBER` configured in E.164 (`+91...`).
-- [ ] Dial the Shree DM Electric Company Plivo number from a mobile phone:
-  1. AI answers immediately with the exact Hindi/Hinglish greeting (`Namaste! Shree DM Electric Company mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon...`).
-  2. Ask *"Mujhe 20 LED panel lights chahiye, 18 watt ki, Philips ya Havells mein — rate kya lagega?"* → AI calls `search_products`, defers exact pricing to the quotation executive, and politely collects details one question at a time.
-  3. Confirm the repeated requirement summary → AI logs the complete structured enquiry (`SD-10001+`) via `create_customer_enquiry` and calls `send_customer_whatsapp_summary` if WhatsApp integration is configured (never falsely claiming delivery if unconfigured).
-  4. Ask *"Mujhe executive se baat karni hai."* → AI calls `transfer_to_manager` and either bridges to `MANAGER_PHONE_NUMBER` via `<Dial>` or records a priority callback if unavailable/busy.
-  5. Hang up → Full transcript, AI summary, `SD-10001+` enquiry, and owner/customer notification status appear in the Shree DM Electric Company Admin Dashboard.
+- [ ] Dial the Diffic Digital Plivo number from a mobile phone:
+  1. AI answers immediately with the exact opening script (`Hello! Thank you for calling Diffic Digital. I am your AI Assistant...`).
+  2. Ask *"I need WhatsApp automation and a custom CRM"* → AI qualifies requirements cleanly, never guesses price/timeline, confirms summary + name + contact, logs lead (`DD-10001+`) via `save_business_lead`, and triggers `end_call`.
+  3. Ask *"Can I talk to the owner?"* → AI confirms owner is busy, captures confirmed message + callback details via `record_owner_message_and_callback`, and triggers `end_call`.
+  4. Hang up → Call classification, transcript, AI summary, `DD-10001+` lead checklist, and owner notification status appear in the Diffic Digital Admin Dashboard.

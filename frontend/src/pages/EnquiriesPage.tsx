@@ -73,9 +73,9 @@ export const EnquiriesPage: React.FC = () => {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Enquiries, Callbacks & Owner Notifications</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Business Leads, Owner Messages & Alerts</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Customer enquiries captured on calls, human callback escalations, and WhatsApp / India DLT SMS delivery queue
+            Internal Lead Checklist (Application / Automation / Owner Messages), callback queue, and WhatsApp / SMS owner alerts
           </p>
         </div>
 
@@ -100,13 +100,13 @@ export const EnquiriesPage: React.FC = () => {
           className={`btn btn-sm ${subTab === "enquiries" ? "btn-primary" : ""}`}
           onClick={() => setSubTab("enquiries")}
         >
-          Customer Enquiries ({enquiries.length})
+          Leads & Messages ({enquiries.length})
         </button>
         <button
           className={`btn btn-sm ${subTab === "callbacks" ? "btn-primary" : ""}`}
           onClick={() => setSubTab("callbacks")}
         >
-          Manager Callbacks ({callbacks.length})
+          Owner Callbacks ({callbacks.length})
         </button>
         <button
           className={`btn btn-sm ${subTab === "notifications" ? "btn-primary" : ""}`}
@@ -122,11 +122,11 @@ export const EnquiriesPage: React.FC = () => {
             <table>
               <thead>
                 <tr>
-                  <th>Enquiry ID</th>
+                  <th>Lead ID & Type</th>
                   <th>Customer & Contact</th>
-                  <th>Product, Brand & Specs</th>
-                  <th>Delivery & Notes</th>
-                  <th>Confirmation & WA</th>
+                  <th>App / Automation Checklist</th>
+                  <th>Problem, Solution & Message</th>
+                  <th>Confirmation & Alerts</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -134,42 +134,72 @@ export const EnquiriesPage: React.FC = () => {
                 {enquiries.length ? (
                   enquiries.map((e) => (
                     <tr key={e.id}>
-                      <td style={{ fontWeight: 700 }}>{e.enquiry_code}</td>
                       <td>
-                        <div style={{ fontWeight: 600 }}>{e.customer_name}</div>
+                        <div style={{ fontWeight: 700 }}>{e.enquiry_code}</div>
+                        <span
+                          className={
+                            e.lead_category === "owner_message" || e.requirement_type === "Owner Message"
+                              ? "badge badge-teal"
+                              : "badge badge-info"
+                          }
+                          style={{ marginTop: 4 }}
+                        >
+                          {e.requirement_type || "Lead"}
+                        </span>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{e.customer_name || "Not provided"}</div>
                         <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          Ph: {e.phone_number || "N/A"}
+                          Ph: {e.phone_number || "Not provided"}
                         </div>
-                        {e.whatsapp_number && (
+                        {e.alternate_phone && (
+                          <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                            Alt: {e.alternate_phone}
+                          </div>
+                        )}
+                        {e.email && (
                           <div style={{ fontSize: 12, color: "var(--brand-teal)" }}>
-                            WA: {e.whatsapp_number}
+                            {e.email}
                           </div>
                         )}
                       </td>
                       <td style={{ maxWidth: 260 }}>
-                        <div style={{ fontWeight: 600 }}>{e.product_interested}</div>
-                        <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                          Qty: {e.quantity_text || e.quantity}
-                          {e.brand_preference ? ` · Brand: ${e.brand_preference}` : ""}
-                        </div>
-                        {e.specifications && (
+                        <div style={{ fontWeight: 600 }}>{e.product_interested || "General Inquiry"}</div>
+                        {e.platform_target && (
+                          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
+                            Platform/Tools: {e.platform_target}
+                          </div>
+                        )}
+                        {(e.important_features || e.specifications) && (
                           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                            Specs: {e.specifications}
+                            Features: {e.important_features || e.specifications}
                           </div>
                         )}
-                        {e.project_application && (
-                          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                            Use: {e.project_application}
+                        {e.current_workflow_tools && (
+                          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                            Current Workflow: {e.current_workflow_tools}
                           </div>
                         )}
                       </td>
-                      <td style={{ maxWidth: 260 }}>
-                        {e.delivery_location && (
-                          <div style={{ fontSize: 12.5, fontWeight: 600 }}>
-                            Location: {e.delivery_location}
+                      <td style={{ maxWidth: 280 }}>
+                        {e.customer_message && (
+                          <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--brand-teal)" }}>
+                            Message for Owner: "{e.customer_message}"
                           </div>
                         )}
-                        <div style={{ fontSize: 12.5 }}>{e.ai_summary || e.requirement}</div>
+                        {e.business_problem && (
+                          <div style={{ fontSize: 12, marginTop: 2 }}>
+                            <strong>Problem:</strong> {e.business_problem}
+                          </div>
+                        )}
+                        {e.expected_solution && (
+                          <div style={{ fontSize: 12, marginTop: 2 }}>
+                            <strong>Expected:</strong> {e.expected_solution}
+                          </div>
+                        )}
+                        {!e.business_problem && !e.expected_solution && !e.customer_message && (
+                          <div style={{ fontSize: 12.5 }}>{e.ai_summary || e.requirement}</div>
+                        )}
                         {e.additional_instructions && (
                           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
                             Notes: {e.additional_instructions}
@@ -184,11 +214,8 @@ export const EnquiriesPage: React.FC = () => {
                           <span className={e.customer_confirmed ? "badge badge-success" : "badge badge-warning"}>
                             Confirmed: {e.customer_confirmed ? "Yes" : "No"}
                           </span>
-                          <span className={e.whatsapp_summary_sent ? "badge badge-success" : "badge badge-muted"}>
-                            WA Summary: {e.whatsapp_summary_sent ? "Yes" : "No"}
-                          </span>
-                          <span className={e.follow_up_required ? "badge badge-teal" : "badge badge-muted"}>
-                            Follow-up: {e.follow_up_required ? "Yes" : "No"}
+                          <span className={e.callback_requested ? "badge badge-teal" : "badge badge-muted"}>
+                            Callback: {e.callback_requested ? "Yes" : "No"}
                           </span>
                           {(e.notifications || []).map((n) => (
                             <span key={n.id} className={statusBadge(n.status)} title={n.last_error || ""}>
@@ -208,6 +235,7 @@ export const EnquiriesPage: React.FC = () => {
                           <option value="new">New</option>
                           <option value="callback_pending">Callback Pending</option>
                           <option value="contacted">Contacted</option>
+                          <option value="qualified">Qualified</option>
                           <option value="converted">Converted</option>
                           <option value="closed">Closed</option>
                         </select>
@@ -217,7 +245,7 @@ export const EnquiriesPage: React.FC = () => {
                 ) : (
                   <tr>
                     <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                      No customer enquiries yet.
+                      No leads or owner messages yet.
                     </td>
                   </tr>
                 )}
@@ -233,10 +261,10 @@ export const EnquiriesPage: React.FC = () => {
             <table>
               <thead>
                 <tr>
-                  <th>Customer</th>
-                  <th>Reason</th>
+                  <th>Caller</th>
+                  <th>Message / Reason</th>
                   <th>Priority</th>
-                  <th>Transfer Attempt</th>
+                  <th>Routing</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -267,8 +295,8 @@ export const EnquiriesPage: React.FC = () => {
                       </td>
                       <td style={{ fontSize: 12.5 }}>
                         {cb.transfer_attempted
-                          ? `Yes (${cb.transfer_result || "attempted"})`
-                          : "Direct callback request"}
+                          ? `Transfer (${cb.transfer_result || "attempted"})`
+                          : "Owner Message / Callback"}
                       </td>
                       <td>
                         <select
@@ -288,7 +316,7 @@ export const EnquiriesPage: React.FC = () => {
                 ) : (
                   <tr>
                     <td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                      No manager callback requests queued.
+                      No owner callback requests queued.
                     </td>
                   </tr>
                 )}

@@ -9,6 +9,17 @@ interface Props {
   onSelectCall: (id: number | null) => void;
 }
 
+const CALL_FILTERS: Array<{ key: string; label: string }> = [
+  { key: "all", label: "All Calls" },
+  { key: "active", label: "Active" },
+  { key: "genuine_lead", label: "Genuine Leads" },
+  { key: "owner_message", label: "Owner Messages" },
+  { key: "spam_filtered", label: "Spam / IVR / Timepass" },
+  { key: "completed", label: "Completed" },
+  { key: "missed", label: "Missed" },
+  { key: "failed", label: "Failed" },
+];
+
 export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => {
   const [calls, setCalls] = useState<CallSession[]>([]);
   const [filter, setFilter] = useState("all");
@@ -54,9 +65,9 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Calls & Live Transcripts</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Calls, Classification & Transcripts</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Incoming, active, completed, transferred, and missed calls with AI summaries and tool execution logs
+            Inspect business inquiries, owner messages, IVR/telemarketing terminations, AI summaries, and tool executions
           </p>
         </div>
 
@@ -81,13 +92,13 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
       </div>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-        {["all", "active", "completed", "transferred", "missed", "failed"].map((st) => (
+        {CALL_FILTERS.map((f) => (
           <button
-            key={st}
-            className={`btn btn-sm ${filter === st ? "btn-primary" : ""}`}
-            onClick={() => setFilter(st)}
+            key={f.key}
+            className={`btn btn-sm ${filter === f.key ? "btn-primary" : ""}`}
+            onClick={() => setFilter(f.key)}
           >
-            {st.charAt(0).toUpperCase() + st.slice(1)}
+            {f.label}
           </button>
         ))}
       </div>
@@ -99,7 +110,7 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
               <thead>
                 <tr>
                   <th>Caller</th>
-                  <th>Status</th>
+                  <th>Classification</th>
                   <th>Dur.</th>
                   <th>Tools</th>
                 </tr>
@@ -122,7 +133,9 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
                         </div>
                       </td>
                       <td>
-                        <span className={statusBadge(c.status)}>{c.status}</span>
+                        <span className={statusBadge(c.call_classification || c.status)}>
+                          {c.call_classification || c.status}
+                        </span>
                       </td>
                       <td className="tabular">{c.duration_seconds}s</td>
                       <td className="tabular">{c.tool_calls_count}</td>
@@ -145,14 +158,27 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
             <div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
                 <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <Phone size={16} color="#0f766e" />
                     <strong style={{ fontSize: 17 }}>{detail.call.caller_number}</strong>
                     <span className={statusBadge(detail.call.status)}>{detail.call.status}</span>
+                    {detail.call.call_classification && (
+                      <span className={statusBadge(detail.call.call_classification)}>
+                        {detail.call.call_classification}
+                      </span>
+                    )}
+                    {detail.call.ended_by_ai && (
+                      <span className="badge badge-info">[END_CALL]</span>
+                    )}
                   </div>
                   <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
                     UUID: <code>{detail.call.call_uuid}</code> · Language: {detail.call.detected_language} · Model: {detail.call.gemini_model_used}
                   </div>
+                  {detail.call.end_call_reason && (
+                    <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 4 }}>
+                      Termination Reason: {detail.call.end_call_reason}
+                    </div>
+                  )}
                 </div>
                 <div className="tabular" style={{ fontSize: 13, color: "var(--text-secondary)", fontWeight: 600 }}>
                   {detail.call.duration_seconds}s
@@ -214,7 +240,7 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
                       {t.tool_payload && (
                         <details style={{ marginTop: 6 }}>
                           <summary style={{ cursor: "pointer", fontSize: 12 }}>
-                            View database query & result
+                            View tool arguments & result
                           </summary>
                           <pre style={{ fontSize: 11.5, whiteSpace: "pre-wrap", margin: "6px 0 0" }}>
                             {JSON.stringify(t.tool_payload, null, 2)}
@@ -232,7 +258,7 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
             </div>
           ) : (
             <div style={{ color: "var(--text-muted)", textAlign: "center", padding: 36 }}>
-              Select a call on the left to inspect its transcript, tool lookups, and AI summary.
+              Select a call on the left to inspect its classification, transcript, and tool calls.
             </div>
           )}
         </div>

@@ -6,15 +6,12 @@ import type { Product } from "../types";
 const EMPTY_FORM = {
   sku: "",
   name: "",
-  brand: "",
+  brand: "Application",
   model: "",
-  category: "LED Panel Lights",
-  price_inr: 650,
-  discount_percent: 0,
-  discount_label: "",
-  stock_quantity: 50,
+  category: "Web Applications",
+  discount_label: "Custom Scope & Quote",
   description: "",
-  warranty: "2 Years Manufacturer Warranty",
+  warranty: "Ongoing Team Support Options",
   specs_json: "{}",
 };
 
@@ -59,10 +56,7 @@ export const ProductsPage: React.FC = () => {
       brand: p.brand,
       model: p.model,
       category: p.category,
-      price_inr: p.mrp_inr,
-      discount_percent: p.discount_percent,
-      discount_label: p.discount_label,
-      stock_quantity: p.stock_quantity,
+      discount_label: p.discount_label || "Custom Scope & Quote",
       description: p.description,
       warranty: p.warranty,
       specs_json: JSON.stringify(p.specifications || {}, null, 2),
@@ -78,7 +72,7 @@ export const ProductsPage: React.FC = () => {
     try {
       specs = JSON.parse(form.specs_json || "{}");
     } catch {
-      setError("Specifications must be valid JSON.");
+      setError("Capabilities / details must be valid JSON.");
       return;
     }
 
@@ -91,10 +85,10 @@ export const ProductsPage: React.FC = () => {
             brand: form.brand,
             model: form.model,
             category: form.category,
-            price_inr: Number(form.price_inr),
-            discount_percent: Number(form.discount_percent),
+            price_inr: 0,
+            discount_percent: 0,
             discount_label: form.discount_label,
-            stock_quantity: Number(form.stock_quantity),
+            stock_quantity: 1,
             description: form.description,
             warranty: form.warranty,
             specifications: specs,
@@ -109,10 +103,10 @@ export const ProductsPage: React.FC = () => {
             brand: form.brand,
             model: form.model,
             category: form.category,
-            price_inr: Number(form.price_inr),
-            discount_percent: Number(form.discount_percent),
+            price_inr: 0,
+            discount_percent: 0,
             discount_label: form.discount_label,
-            stock_quantity: Number(form.stock_quantity),
+            stock_quantity: 1,
             description: form.description,
             warranty: form.warranty,
             specifications: specs,
@@ -122,12 +116,12 @@ export const ProductsPage: React.FC = () => {
       setModalOpen(false);
       await loadProducts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save product");
+      setError(err instanceof Error ? err.message : "Failed to save solution");
     }
   };
 
   const deleteProduct = async (id: number) => {
-    if (!window.confirm("Archive this product from Shree DM Electric Company's active catalogue?")) return;
+    if (!window.confirm("Archive this solution from Diffic Digital's verified catalog?")) return;
     await apiRequest(`/api/admin/products/${id}`, { method: "DELETE" });
     await loadProducts();
   };
@@ -136,9 +130,9 @@ export const ProductsPage: React.FC = () => {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Electrical Product Catalogue ({products.length})</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Solutions & Services Catalog ({products.length})</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Verified electrical inventory queried by the AI assistant for product info, specs, and availability (exact pricing is shared by the quotation executive)
+            Verified application & automation offerings used by Diffic Digital's AI assistant (exact pricing & deadlines are scoped manually)
           </p>
         </div>
 
@@ -152,17 +146,17 @@ export const ProductsPage: React.FC = () => {
           >
             <input
               className="input"
-              placeholder="Search LED, fan, wire, MCB, brand..."
+              placeholder="Search CRM, WhatsApp, Android, AI..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ width: 240 }}
+              style={{ width: 250 }}
             />
             <button className="btn" type="submit">
               <Search size={15} />
             </button>
           </form>
           <button className="btn btn-primary" onClick={openCreate}>
-            <Plus size={15} /> Add Product
+            <Plus size={15} /> Add Solution
           </button>
         </div>
       </div>
@@ -174,7 +168,7 @@ export const ProductsPage: React.FC = () => {
             className={`btn btn-sm ${category === cat ? "btn-primary" : ""}`}
             onClick={() => setCategory(cat)}
           >
-            {cat === "all" ? "All Categories" : cat}
+            {cat === "all" ? "All Offerings" : cat}
           </button>
         ))}
       </div>
@@ -184,11 +178,11 @@ export const ProductsPage: React.FC = () => {
           <table>
             <thead>
               <tr>
-                <th>Product</th>
+                <th>Offering</th>
+                <th>Track</th>
                 <th>Category</th>
-                <th>Selling Price / MRP</th>
-                <th>Stock</th>
-                <th>Warranty</th>
+                <th>Scope Policy</th>
+                <th>Support</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -198,28 +192,16 @@ export const ProductsPage: React.FC = () => {
                   <td>
                     <div style={{ fontWeight: 600 }}>{p.name}</div>
                     <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      <code>{p.sku}</code> · {p.brand} · {p.model}
-                      {p.is_demo_data && (
-                        <span className="badge badge-muted" style={{ marginLeft: 6, padding: "1px 6px" }}>
-                          Demo
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td>{p.category}</td>
-                  <td className="tabular">
-                    <div style={{ fontWeight: 700, color: "var(--brand-teal)" }}>
-                      {p.selling_price_formatted}
-                    </div>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      MRP {p.mrp_formatted} {p.discount_label ? `· ${p.discount_label}` : ""}
+                      <code>{p.sku}</code> · {p.model}
                     </div>
                   </td>
                   <td>
-                    <span className={p.in_stock ? "badge badge-success" : "badge badge-danger"}>
-                      {p.in_stock ? `${p.stock_quantity} in stock` : "Out of stock"}
+                    <span className={p.brand === "Automation" ? "badge badge-teal" : "badge badge-info"}>
+                      {p.brand}
                     </span>
                   </td>
+                  <td>{p.category}</td>
+                  <td style={{ fontSize: 12.5 }}>{p.discount_label || "Custom Scope & Quote"}</td>
                   <td style={{ fontSize: 12.5, maxWidth: 180 }}>{p.warranty}</td>
                   <td>
                     <div style={{ display: "flex", gap: 6 }}>
@@ -242,7 +224,7 @@ export const ProductsPage: React.FC = () => {
         <div className="modal-backdrop">
           <div className="modal-card card-pad">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <h3 style={{ margin: 0 }}>{editing ? `Edit ${editing.name}` : "Add New Product"}</h3>
+              <h3 style={{ margin: 0 }}>{editing ? `Edit ${editing.name}` : "Add Solution Offering"}</h3>
               <button className="btn btn-sm" onClick={() => setModalOpen(false)}>
                 <X size={15} />
               </button>
@@ -251,11 +233,12 @@ export const ProductsPage: React.FC = () => {
             <form onSubmit={saveProduct} style={{ display: "grid", gap: 12 }}>
               <div className="split-grid">
                 <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>SKU</label>
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Solution Code</label>
                   <input
                     className="input"
                     value={form.sku}
                     disabled={!!editing}
+                    placeholder="DD-NEW-001"
                     onChange={(e) => setForm({ ...form, sku: e.target.value })}
                     required
                   />
@@ -272,7 +255,7 @@ export const ProductsPage: React.FC = () => {
               </div>
 
               <div>
-                <label style={{ fontSize: 12.5, fontWeight: 600 }}>Product Name</label>
+                <label style={{ fontSize: 12.5, fontWeight: 600 }}>Solution Name</label>
                 <input
                   className="input"
                   value={form.name}
@@ -283,16 +266,19 @@ export const ProductsPage: React.FC = () => {
 
               <div className="split-grid">
                 <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Brand</label>
-                  <input
-                    className="input"
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Requirement Track</label>
+                  <select
+                    className="select"
                     value={form.brand}
                     onChange={(e) => setForm({ ...form, brand: e.target.value })}
-                    required
-                  />
+                  >
+                    <option value="Application">Application</option>
+                    <option value="Automation">Automation</option>
+                    <option value="Both">Both</option>
+                  </select>
                 </div>
                 <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Model</label>
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Type / Platform Summary</label>
                   <input
                     className="input"
                     value={form.model}
@@ -302,42 +288,9 @@ export const ProductsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-                <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>MRP (INR)</label>
-                  <input
-                    className="input"
-                    type="number"
-                    value={form.price_inr}
-                    onChange={(e) => setForm({ ...form, price_inr: Number(e.target.value) })}
-                    required
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Discount %</label>
-                  <input
-                    className="input"
-                    type="number"
-                    step="0.01"
-                    value={form.discount_percent}
-                    onChange={(e) => setForm({ ...form, discount_percent: Number(e.target.value) })}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Stock Qty</label>
-                  <input
-                    className="input"
-                    type="number"
-                    value={form.stock_quantity}
-                    onChange={(e) => setForm({ ...form, stock_quantity: Number(e.target.value) })}
-                    required
-                  />
-                </div>
-              </div>
-
               <div className="split-grid">
                 <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Offer Label</label>
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Scope / Quotation Note</label>
                   <input
                     className="input"
                     value={form.discount_label}
@@ -345,7 +298,7 @@ export const ProductsPage: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Warranty</label>
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Support Note</label>
                   <input
                     className="input"
                     value={form.warranty}
@@ -365,7 +318,7 @@ export const ProductsPage: React.FC = () => {
               </div>
 
               <div>
-                <label style={{ fontSize: 12.5, fontWeight: 600 }}>Specifications (JSON)</label>
+                <label style={{ fontSize: 12.5, fontWeight: 600 }}>Capabilities / Platforms (JSON)</label>
                 <textarea
                   className="textarea"
                   rows={3}

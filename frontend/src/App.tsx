@@ -79,7 +79,7 @@ export const App: React.FC = () => {
   if (checkingAuth) {
     return (
       <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>
-        Loading Shree DM Electric Company Console...
+        Loading Diffic Digital Console...
       </div>
     );
   }
@@ -91,9 +91,9 @@ export const App: React.FC = () => {
   const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     { key: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
     { key: "calls", label: "Calls & Transcripts", icon: <PhoneCall size={17} /> },
-    { key: "enquiries", label: "Enquiries & Alerts", icon: <Bell size={17} /> },
-    { key: "products", label: "Product Catalogue", icon: <Package size={17} /> },
-    { key: "settings", label: "AI & Store Settings", icon: <Settings size={17} /> },
+    { key: "enquiries", label: "Leads & Messages", icon: <Bell size={17} /> },
+    { key: "products", label: "Solutions Catalog", icon: <Package size={17} /> },
+    { key: "settings", label: "AI & Agency Settings", icon: <Settings size={17} /> },
     { key: "diagnostics", label: "Telephony & Audio", icon: <Radio size={17} /> },
   ];
 
@@ -101,12 +101,12 @@ export const App: React.FC = () => {
     <div className="layout-shell">
       <aside className="sidebar">
         <div className="brand-box">
-          <div className="brand-mark">DM</div>
+          <div className="brand-mark">DD</div>
           <div>
-            <div className="font-display" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.2, color: "white" }}>
-              Shree DM Electric Company
+            <div className="font-display" style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.2, color: "white" }}>
+              Diffic Digital
             </div>
-            <div style={{ fontSize: 11.5, color: "#94a3b8" }}>Electrical Shop AI Assistant</div>
+            <div style={{ fontSize: 11.5, color: "#94a3b8" }}>AI Business Inquiry Assistant</div>
           </div>
         </div>
 
@@ -158,7 +158,7 @@ export const App: React.FC = () => {
           </div>
 
           <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-            Electrical Shop AI Calling Assistant (Hindi · English · Hinglish)
+            Diffic Digital AI Voice Assistant (English · Hindi · Hinglish)
           </div>
         </header>
 

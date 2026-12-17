@@ -1,8 +1,8 @@
-# Shree DM Electric Company — Electrical Shop AI Calling Assistant
+# Diffic Digital — AI Business Inquiry Voice Assistant
 
-Real-time bidirectional AI Calling Assistant for **Shree DM Electric Company (Coca-Cola Chauraha, Kanpur)**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
+Real-time bidirectional AI Voice Assistant for **Diffic Digital (Applications & Business Automation)**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
 
-> **Note:** Preloaded electrical products across 10 electrical shop categories are demo inventory items (`is_demo_data=true`) designed for testing and customization. Exact customer quotations are deferred to the shop's quotation executive. External credentials (Gemini API key, Plivo India KYC & DID, WhatsApp Business Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live external delivery.
+> **Note:** Preloaded software & automation offerings (`DD-*`, `is_demo_data=true`) are verified reference capabilities without unverified pricing/timelines. External credentials (`GEMINI_API_KEY`, Plivo India KYC & DID, Meta WhatsApp Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live external delivery.
 
 ---
 
@@ -19,23 +19,22 @@ Real-time bidirectional AI Calling Assistant for **Shree DM Electric Company (Co
      - Uses official `google-genai` SDK (`client.aio.live.connect`, `v1beta`, `gemini-4-live` default with fallback candidates).
      - Native Hindi, English, and Hinglish speech understanding & spoken responses, server VAD barge-in, sliding-window context compression, `GoAway` session resumption, input/output audio transcripts, and live function calling.
 
-2. **Database-Grounded Electrical Shop Tools (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
-   - `get_store_information`, `search_products`, `get_product_details`, `check_stock`, `create_customer_enquiry`, `send_customer_whatsapp_summary`, `request_manager_callback`, and `transfer_to_manager`.
-   - 50+ realistic demo electrical products seeded automatically across LED Panel Lights, LED Bulbs & Battens, Ceiling & Exhaust Fans, Wires & Cables, MCB & Distribution Boards, Modular Switches & Sockets, Inverters & Stabilizers, Conduits & Accessories, Water Heaters & Geysers, and Motors, Pumps & Industrial.
-   - Strict quotation policy: AI never invents prices/discounts and routes exact pricing to the shop's quotation executive after confirming complete customer requirements.
+2. **Database-Grounded Diffic Digital Tools (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
+   - `get_company_information`, `search_services`, `save_business_lead`, `record_owner_message_and_callback`, `send_customer_whatsapp_summary`, and `end_call` (`[END_CALL]`).
+   - Verified Application & Business Automation catalog covering Mobile Apps, Web Apps, E-Commerce Platforms, Custom CRM & Dashboards, Custom Software, WhatsApp Automation, AI Calling, Chatbots, Lead Automation, and Invoice Automation.
+   - Priority call handling: IVR/spam/telemarketing/timepass auto-termination (`end_call` + Plivo REST hangup), Section 7 owner Message Taking Flow, and strict pricing/timeline deferral.
 
-3. **Human Transfer & Owner Notifications (`backend/app/services/plivo_service.py`, `notifications.py`)**
-   - Live Plivo call transfer (`client.calls.transfer` → `<Dial>` manager phone with `<Dial action=...>` verification).
-   - Automatically falls back to a priority callback request + owner alert + polite spoken confirmation if the manager is busy, unavailable, or fails to answer.
-   - WhatsApp Business Cloud API (`v21.0`) and India DLT SMS (`MSG91 Flow v5` / Plivo SMS) with persistent queue (`notification_deliveries`). Missing credentials explicitly keep deliveries in `pending` status with clear diagnostics.
+3. **Graceful `[END_CALL]` & Owner Notifications (`backend/app/services/plivo_service.py`, `notifications.py`)**
+   - `[END_CALL]` executes gracefully: waits for Gemini closing speech + Plivo `playedStream` audio flush before calling `client.calls.delete` (`hangup_live_call`) + closing the WebSocket.
+   - WhatsApp Business Cloud API (`v21.0`) and India DLT SMS (`MSG91 Flow v5` / Plivo SMS) with persistent queue (`notification_deliveries`). Missing credentials explicitly keep deliveries in `pending` status and prevent false claims.
 
 4. **Admin Console (`frontend/`)**
-   - Built React + TypeScript dashboard served seamlessly by FastAPI:
-     - Overview KPIs & live health telemetry
-     - Calls & Transcripts timeline (with tool call arguments/results & AI summaries)
-     - Enquiries (`SD-10001+`), Manager Callbacks & Notification Delivery Queue
-     - Product Catalogue CRUD (live price/discount/stock updates)
-     - AI Voice, Business Hours, Greeting & Manager Availability Settings
+   - Built React + TypeScript dashboard served cleanly by FastAPI:
+     - Overview KPIs, Spam/IVR blocked counter, & live health telemetry
+     - Calls, Classification (`genuine_lead`, `owner_message`, `ivr_spam`, `telemarketing`, `time_wasting`), & Transcripts
+     - Business Leads (`DD-10001+` Section 11 Checklist), Owner Messages & Notification Queue
+     - Verified Solutions & Services Catalog CRUD
+     - Diffic Digital Agency Settings, Master Opening Script & Owner Alerts
      - Telephony Setup & Plivo-Protocol Audio Diagnostic Console
 
 ---
