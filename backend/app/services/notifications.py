@@ -33,7 +33,7 @@ def normalize_indian_phone(phone: str | None, with_plus: bool = True) -> str:
 def format_owner_enquiry_message(
     enquiry: CustomerEnquiry,
     callback: CallbackRequest | None = None,
-    store_name: str = "Smart Dukaan",
+    store_name: str = "Shree DM Electric Company",
 ) -> str:
     phone_display = enquiry.phone_number or "Not available"
     wa_display = enquiry.whatsapp_number or "Not provided"
@@ -79,7 +79,7 @@ def format_owner_enquiry_message(
 
 def format_customer_whatsapp_summary(
     enquiry: CustomerEnquiry,
-    store_name: str = "Smart Dukaan",
+    store_name: str = "Shree DM Electric Company",
     message_type: str = "requirement_summary",
     custom_summary: str = "",
 ) -> str:

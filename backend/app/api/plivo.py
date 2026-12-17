@@ -132,6 +132,7 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
         to_number=to_num,
         gemini_ready=bool(settings.gemini_api_key),
         manager_phone=manager_phone if (store is None or store.manager_available) else "",
+        store_name=store.store_name if store and store.store_name else settings.store_name,
     )
     return Response(content=xml_body, media_type="application/xml")
 

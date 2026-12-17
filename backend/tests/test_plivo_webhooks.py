@@ -50,6 +50,7 @@ def test_plivo_signature_verification_and_idempotency(monkeypatch) -> None:
         assert "<Stream" in ok.text
         assert 'bidirectional="true"' in ok.text
         assert 'keepCallAlive="true"' in ok.text
+        assert "Shree DM Electric Company" in ok.text
 
         # 3. Duplicate webhook delivery is idempotent
         ok_dup = client.post("/api/plivo/answer", data=form, headers=headers)
@@ -92,5 +93,6 @@ def test_plivo_signature_verification_and_idempotency(monkeypatch) -> None:
         assert fb_resp.status_code == 200
         assert "<Speak" in fb_resp.text
         assert "<Stream" not in fb_resp.text
+        assert "Shree DM Electric Company" in fb_resp.text
 
     get_settings.cache_clear()

@@ -81,8 +81,8 @@ async def test_seeded_electrical_catalogue_tools_and_whatsapp_flow(monkeypatch) 
 
         # Store info covers all # BASIC SHOP INFORMATION items
         info = await get_store_information(db)
-        assert info["store_name"] == "Smart Dukaan"
-        assert info["address"]
+        assert info["store_name"] == "Shree DM Electric Company"
+        assert "Coca-Cola Chauraha, Kanpur" in info["address"]
         assert info["opening_hours"]
         assert info["brands_dealt_in"]
         assert info["delivery_availability"]
@@ -93,7 +93,8 @@ async def test_seeded_electrical_catalogue_tools_and_whatsapp_flow(monkeypatch) 
         # Prompt integrity check
         store = await db.get(StoreSetting, 1)
         prompt = build_smart_dukaan_system_instruction(store, caller_number="+919876543210")
-        assert "Namaste! Smart Dukaan mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon." in prompt
+        assert "Namaste! Shree DM Electric Company mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon." in prompt
+        assert "Coca-Cola Chauraha, Kanpur" in prompt
         assert "experienced female sales receptionist" in prompt
         assert "Ask only one question at a time" in prompt
         assert "Hamari quotation executive aapko exact pricing share kar dengi." in prompt
@@ -113,9 +114,9 @@ async def test_seeded_electrical_catalogue_tools_and_whatsapp_flow(monkeypatch) 
             quantity_text="20 LED panel lights + 10 ceiling fans",
             specifications="18W round recessed cool daylight 6500K; 1200mm ceiling fans",
             project_application="Office Renovation",
-            delivery_location="Sector 62, Noida",
+            delivery_location="Kakadeo, Kanpur",
             additional_instructions="Need GST bill and delivery by Friday",
-            requirement="20x 18W LED panel lights (Philips/Havells) and 10 ceiling fans for Sector 62 Noida office",
+            requirement="20x 18W LED panel lights (Philips/Havells) and 10 ceiling fans for Kakadeo Kanpur office",
             customer_confirmed=True,
             follow_up_required=True,
         )
@@ -174,7 +175,7 @@ async def test_seeded_electrical_catalogue_tools_and_whatsapp_flow(monkeypatch) 
         assert saved_enq.whatsapp_summary_sent is True
         assert saved_enq.customer_confirmed is True
         assert saved_enq.brand_preference == "Philips or Havells"
-        assert saved_enq.delivery_location == "Sector 62, Noida"
+        assert saved_enq.delivery_location == "Kakadeo, Kanpur"
 
         # Manager / quotation callback
         cb = await request_manager_callback(
@@ -224,6 +225,8 @@ async def test_legacy_electronics_migration_cleanup() -> None:
 
         store = await db.get(StoreSetting, 1)
         assert store is not None
+        assert store.store_name == "Shree DM Electric Company"
+        assert "Coca-Cola Chauraha, Kanpur" in store.address
         assert "Main shop ki AI assistant bol rahi hoon" in store.greeting_text
         assert store.brands_dealt_in
 

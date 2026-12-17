@@ -79,7 +79,7 @@ export const App: React.FC = () => {
   if (checkingAuth) {
     return (
       <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>
-        Loading Smart Dukaan Console...
+        Loading Shree DM Electric Company Console...
       </div>
     );
   }
@@ -101,10 +101,10 @@ export const App: React.FC = () => {
     <div className="layout-shell">
       <aside className="sidebar">
         <div className="brand-box">
-          <div className="brand-mark">SD</div>
+          <div className="brand-mark">DM</div>
           <div>
-            <div className="font-display" style={{ fontWeight: 700, fontSize: 16, color: "white" }}>
-              Smart Dukaan
+            <div className="font-display" style={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.2, color: "white" }}>
+              Shree DM Electric Company
             </div>
             <div style={{ fontSize: 11.5, color: "#94a3b8" }}>Electrical Shop AI Assistant</div>
           </div>

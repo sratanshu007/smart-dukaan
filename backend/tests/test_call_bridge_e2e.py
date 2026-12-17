@@ -51,7 +51,7 @@ class FakeGeminiRunner:
     async def _simulate_call(self) -> None:
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Namaste! Smart Dukaan mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon. Bataiye, main aapki kya help kar sakti hoon?"
+            "Namaste! Shree DM Electric Company mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon. Bataiye, main aapki kya help kar sakti hoon?"
         )
         await self.callbacks.on_audio_24k(b"\x10\x02" * 1440)
         await self.callbacks.on_turn_complete()
@@ -84,7 +84,7 @@ class FakeGeminiRunner:
                 "quantity": 30,
                 "quantity_text": "20 LED panel lights + 10 ceiling fans",
                 "specifications": "18W LED Panel Lights",
-                "delivery_location": "Noida",
+                "delivery_location": "Kanpur",
                 "requirement": "20x 18W LED panel lights (Philips/Havells) and 10 ceiling fans",
                 "customer_confirmed": True,
                 "follow_up_required": True,
@@ -208,7 +208,7 @@ def test_full_plivo_stream_websocket_call_e2e(monkeypatch) -> None:
                     assert enq.enquiry_code.startswith("SD-")
                     assert enq.customer_confirmed is True
                     assert enq.brand_preference == "Philips or Havells"
-                    assert enq.delivery_location == "Noida"
+                    assert enq.delivery_location == "Kanpur"
                     assert enq.whatsapp_summary_sent is False
 
                     notifs = list(

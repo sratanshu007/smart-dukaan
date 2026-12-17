@@ -10,7 +10,10 @@ DEFAULT_OPENING_TEMPLATE = (
 
 
 def _resolve_shop_placeholder(text: str, store_name: str) -> str:
-    return text.replace("[SHOP NAME]", store_name).strip()
+    resolved = text.replace("[SHOP NAME]", store_name)
+    if store_name.strip().lower() != "smart dukaan":
+        resolved = resolved.replace("Smart Dukaan", store_name)
+    return resolved.strip()
 
 
 def build_smart_dukaan_system_instruction(

@@ -552,7 +552,7 @@ async def send_test_notification(
         quantity_text="20 LED panel lights + 10 ceiling fans",
         specifications="18W Round 6500K Cool Daylight; 1200mm BLDC ceiling fans",
         project_application="Office & Showroom Lighting",
-        delivery_location="Sector 18, Noida",
+        delivery_location="Coca-Cola Chauraha, Kanpur",
         additional_instructions="GST invoice required",
         requirement="Diagnostic test quotation enquiry for LED panel lights and ceiling fans",
         ai_summary="Test alert triggered from Admin Console for quotation executive workflow.",

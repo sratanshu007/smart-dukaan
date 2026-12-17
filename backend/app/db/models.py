@@ -52,7 +52,7 @@ class StoreSetting(Base):
     __tablename__ = "store_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    store_name: Mapped[str] = mapped_column(String(160), default="Smart Dukaan")
+    store_name: Mapped[str] = mapped_column(String(160), default="Shree DM Electric Company")
     address: Mapped[str] = mapped_column(Text, default="")
     opening_hours: Mapped[str] = mapped_column(String(200), default="")
     support_email: Mapped[str] = mapped_column(String(160), default="")

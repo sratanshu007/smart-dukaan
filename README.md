@@ -1,6 +1,6 @@
-# Smart Dukaan — Electrical Shop AI Calling Assistant
+# Shree DM Electric Company — Electrical Shop AI Calling Assistant
 
-Real-time bidirectional AI Calling Assistant for **Smart Dukaan (Electrical Shop)**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
+Real-time bidirectional AI Calling Assistant for **Shree DM Electric Company (Coca-Cola Chauraha, Kanpur)**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
 
 > **Note:** Preloaded electrical products across 10 electrical shop categories are demo inventory items (`is_demo_data=true`) designed for testing and customization. Exact customer quotations are deferred to the shop's quotation executive. External credentials (Gemini API key, Plivo India KYC & DID, WhatsApp Business Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live external delivery.
 

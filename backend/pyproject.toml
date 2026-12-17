@@ -1,7 +1,7 @@
 [project]
 name = "smart-dukaan-voice-agent"
 version = "1.0.0"
-description = "Production AI Phone Customer Care Agent for Smart Dukaan using Google Gemini Live API and Plivo Voice Streaming"
+description = "Production AI Phone Customer Care Agent for Shree DM Electric Company using Google Gemini Live API and Plivo Voice Streaming"
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]

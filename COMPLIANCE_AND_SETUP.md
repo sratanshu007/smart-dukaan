@@ -1,4 +1,4 @@
-# Smart Dukaan — India Telephony, KYC & Production Go-Live Checklist
+# Shree DM Electric Company — India Telephony, KYC & Production Go-Live Checklist
 
 This document details **verified external setup and regulatory requirements** needed to accept real incoming PSTN phone calls in India using Plivo + Google Gemini Live API + WhatsApp / DLT SMS.
 
@@ -28,7 +28,7 @@ Do **not** assume an existing personal Indian mobile number (+91 98xxxxxxxx) can
 
 4. **Mandatory Media Anchoring (Avoid Hangup Cause `4590`)**
    - TRAI regulations mandate that **both call legs and all voice media infrastructure stay physically inside India**.
-   - Host the Smart Dukaan FastAPI voice backend inside an **India cloud region** (e.g., AWS `ap-south-1` Mumbai, GCP `asia-south1` Mumbai, or Azure Central India).
+   - Host the Shree DM Electric Company FastAPI voice backend inside an **India cloud region** (e.g., AWS `ap-south-1` Mumbai, GCP `asia-south1` Mumbai, or Azure Central India).
    - Bridging an Indian domestic call leg through a non-India server triggers Plivo hangup cause `4590` (`violates_media_anchoring`).
 
 ---
@@ -67,7 +67,7 @@ Once KYC is approved and an Indian Plivo DID is rented:
 
 ## 4. Owner Notifications (WhatsApp Cloud API + India DLT SMS)
 
-Whenever credentials are missing, Smart Dukaan **saves notifications in `notification_deliveries` with `status="pending"`** and displays the exact missing environment variables. It never fabricates delivery.
+Whenever credentials are missing, the system **saves notifications in `notification_deliveries` with `status="pending"`** and displays the exact missing environment variables. It never fabricates delivery.
 
 ### A. WhatsApp Business Cloud API (Meta Graph `v21.0`)
 - Set `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `OWNER_PHONE_NUMBER` (`+91...`).
@@ -95,9 +95,9 @@ Before signing off production readiness:
 - [ ] `GEMINI_API_KEY` valid and `gemini-4-live` reachable in `/api/admin/status`.
 - [ ] Plivo India account KYC approved, Indian DID assigned, `PUBLIC_BASE_URL` serving HTTPS/WSS from an India server.
 - [ ] `MANAGER_PHONE_NUMBER` and `OWNER_PHONE_NUMBER` configured in E.164 (`+91...`).
-- [ ] Dial the Smart Dukaan Plivo number from a mobile phone:
-  1. AI answers immediately with the exact Hindi/Hinglish greeting (`Namaste! Smart Dukaan mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon...`).
+- [ ] Dial the Shree DM Electric Company Plivo number from a mobile phone:
+  1. AI answers immediately with the exact Hindi/Hinglish greeting (`Namaste! Shree DM Electric Company mein aapka swagat hai. Main shop ki AI assistant bol rahi hoon...`).
   2. Ask *"Mujhe 20 LED panel lights chahiye, 18 watt ki, Philips ya Havells mein — rate kya lagega?"* → AI calls `search_products`, defers exact pricing to the quotation executive, and politely collects details one question at a time.
   3. Confirm the repeated requirement summary → AI logs the complete structured enquiry (`SD-10001+`) via `create_customer_enquiry` and calls `send_customer_whatsapp_summary` if WhatsApp integration is configured (never falsely claiming delivery if unconfigured).
   4. Ask *"Mujhe executive se baat karni hai."* → AI calls `transfer_to_manager` and either bridges to `MANAGER_PHONE_NUMBER` via `<Dial>` or records a priority callback if unavailable/busy.
-  5. Hang up → Full transcript, AI summary, `SD-10001+` enquiry, and owner/customer notification status appear in the Smart Dukaan Admin Dashboard.
+  5. Hang up → Full transcript, AI summary, `SD-10001+` enquiry, and owner/customer notification status appear in the Shree DM Electric Company Admin Dashboard.

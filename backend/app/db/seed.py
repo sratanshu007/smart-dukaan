@@ -1155,11 +1155,23 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             )
         )
     else:
-        # Upgrade legacy electronics greeting & empty electrical-shop fields smoothly
+        # Upgrade legacy branding, greeting, address & empty electrical-shop fields smoothly
+        if (existing_store.store_name or "").strip().lower() in ("", "smart dukaan"):
+            existing_store.store_name = settings.store_name
         if (existing_store.greeting_text or "").strip() == LEGACY_ELECTRONICS_GREETING:
             existing_store.greeting_text = EXACT_AI_GREETING
-        if "Electronics Plaza" in (existing_store.address or ""):
+        elif "Smart Dukaan" in (existing_store.greeting_text or ""):
+            existing_store.greeting_text = existing_store.greeting_text.replace(
+                "Smart Dukaan", settings.store_name
+            )
+        if (
+            not (existing_store.address or "").strip()
+            or "Electronics Plaza" in (existing_store.address or "")
+            or "Sector 18, Noida" in (existing_store.address or "")
+        ):
             existing_store.address = settings.store_address
+        if (existing_store.support_email or "").strip() in ("", "support@smartdukaan.in"):
+            existing_store.support_email = settings.store_support_email
         if not (existing_store.contact_number or "").strip():
             existing_store.contact_number = (
                 settings.store_contact_number
@@ -1172,7 +1184,10 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             )
         if not (existing_store.brands_dealt_in or "").strip():
             existing_store.brands_dealt_in = settings.store_brands_dealt_in
-        if not (existing_store.delivery_availability or "").strip():
+        if (
+            not (existing_store.delivery_availability or "").strip()
+            or "NCR/city" in (existing_store.delivery_availability or "")
+        ):
             existing_store.delivery_availability = settings.store_delivery_availability
         if not (existing_store.payment_options or "").strip():
             existing_store.payment_options = settings.store_payment_options

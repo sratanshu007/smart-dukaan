@@ -17,6 +17,7 @@ def build_answer_stream_xml(
     to_number: str,
     gemini_ready: bool = True,
     manager_phone: str = "",
+    store_name: str | None = None,
 ) -> str:
     """
     Build Plivo XML for incoming calls.
@@ -24,12 +25,13 @@ def build_answer_stream_xml(
     with safe non-silent fallback if Gemini credentials are missing.
     """
     settings = get_settings()
+    effective_store = (store_name or settings.store_name or "Shree DM Electric Company").strip()
     response = plivo.xml.ResponseElement()
 
     if not gemini_ready:
         response.add(
             plivo.xml.SpeakElement(
-                "Namaste! Smart Dukaan mein aapka swagat hai. "
+                f"Namaste! {effective_store} mein aapka swagat hai. "
                 "Abhi hamara AI assistant technical maintenance par hai.",
                 language="en-IN",
             )
@@ -84,7 +86,7 @@ def build_answer_stream_xml(
     # Safe non-silent fallback if stream terminates unexpectedly without hangup
     response.add(
         plivo.xml.SpeakElement(
-            "Smart Dukaan mein call karne ke liye dhanyavaad. Namaste!",
+            f"{effective_store} mein call karne ke liye dhanyavaad. Namaste!",
             language="en-IN",
         )
     )

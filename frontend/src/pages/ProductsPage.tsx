@@ -127,7 +127,7 @@ export const ProductsPage: React.FC = () => {
   };
 
   const deleteProduct = async (id: number) => {
-    if (!window.confirm("Archive this product from Smart Dukaan's active catalogue?")) return;
+    if (!window.confirm("Archive this product from Shree DM Electric Company's active catalogue?")) return;
     await apiRequest(`/api/admin/products/${id}`, { method: "DELETE" });
     await loadProducts();
   };

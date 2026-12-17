@@ -55,7 +55,7 @@ async def search_products(
     limit: int = 6,
     include_pricing: bool = True,
 ) -> dict[str, Any]:
-    """Search the verified Smart Dukaan electrical product catalogue."""
+    """Search the verified Shree DM Electric Company electrical product catalogue."""
     items = await search_products_db(
         db,
         query=query,

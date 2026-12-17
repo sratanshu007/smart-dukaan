@@ -25,7 +25,7 @@ export const SettingsPage: React.FC = () => {
   }, []);
 
   if (!settings) {
-    return <div style={{ color: "var(--text-muted)" }}>Loading Smart Dukaan settings...</div>;
+    return <div style={{ color: "var(--text-muted)" }}>Loading Shree DM Electric Company settings...</div>;
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -50,7 +50,7 @@ export const SettingsPage: React.FC = () => {
         <div>
           <h2 style={{ margin: 0, fontSize: 22 }}>AI Voice, Business & Notification Settings</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Configure Smart Dukaan shop details, Gemini Live voice persona, human transfer routing, and owner alerts
+            Configure Shree DM Electric Company shop details, Gemini Live voice persona, human transfer routing, and owner alerts
           </p>
         </div>
         <button className="btn btn-primary" type="submit" disabled={saving}>

@@ -19,7 +19,9 @@ class Settings(BaseSettings):
     )
 
     # App & Network
-    app_name: str = Field(default="Smart Dukaan AI Voice Care", alias="APP_NAME")
+    app_name: str = Field(
+        default="Shree DM Electric Company — AI Voice Care", alias="APP_NAME"
+    )
     app_env: str = Field(default="development", alias="APP_ENV")
     host: str = Field(default="0.0.0.0", alias="HOST")
     port: int = Field(default=8000, alias="PORT")
@@ -81,9 +83,9 @@ class Settings(BaseSettings):
     plivo_sms_sender_id: str = Field(default="", alias="PLIVO_SMS_SENDER_ID")
 
     # Store Defaults (Electrical Shop)
-    store_name: str = Field(default="Smart Dukaan", alias="STORE_NAME")
+    store_name: str = Field(default="Shree DM Electric Company", alias="STORE_NAME")
     store_address: str = Field(
-        default="Shop No. 14, Ground Floor, Electrical Market, Sector 18, Noida, Uttar Pradesh 201301",
+        default="Coca-Cola Chauraha, Kanpur, Uttar Pradesh",
         alias="STORE_ADDRESS",
     )
     store_opening_hours: str = Field(
@@ -91,7 +93,7 @@ class Settings(BaseSettings):
         alias="STORE_OPENING_HOURS",
     )
     store_support_email: str = Field(
-        default="support@smartdukaan.in", alias="STORE_SUPPORT_EMAIL"
+        default="support@shreedmelectric.in", alias="STORE_SUPPORT_EMAIL"
     )
     store_contact_number: str = Field(default="", alias="STORE_CONTACT_NUMBER")
     store_whatsapp_number: str = Field(default="", alias="STORE_WHATSAPP_NUMBER")
@@ -100,7 +102,7 @@ class Settings(BaseSettings):
         alias="STORE_BRANDS_DEALT_IN",
     )
     store_delivery_availability: str = Field(
-        default="Local and site delivery available across NCR/city depending on order quantity and location; delivery schedule is confirmed along with the quotation.",
+        default="Local and site delivery available across Kanpur and nearby areas depending on order quantity and location; delivery schedule is confirmed along with the quotation.",
         alias="STORE_DELIVERY_AVAILABILITY",
     )
     store_payment_options: str = Field(

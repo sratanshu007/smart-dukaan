@@ -61,7 +61,7 @@ settings = get_settings()
 app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
-    description="Real-time AI Phone Customer Care Agent for Smart Dukaan (Gemini Live API + Plivo Voice Streaming)",
+    description="Real-time AI Phone Customer Care Agent for Shree DM Electric Company (Gemini Live API + Plivo Voice Streaming)",
     lifespan=lifespan,
 )
 
