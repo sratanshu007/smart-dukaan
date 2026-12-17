@@ -25,7 +25,7 @@ export const SettingsPage: React.FC = () => {
   }, []);
 
   if (!settings) {
-    return <div style={{ color: "var(--text-muted)" }}>Loading Diffic Digital settings...</div>;
+    return <div style={{ color: "var(--text-muted)" }}>Loading Deific Digital settings...</div>;
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -50,7 +50,7 @@ export const SettingsPage: React.FC = () => {
         <div>
           <h2 style={{ margin: 0, fontSize: 22 }}>AI Voice Assistant, Agency & Escalation Settings</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Configure Diffic Digital profile, Gemini Live voice persona, call opening script, and owner message alerts
+            Configure Deific Digital profile, Gemini Live voice persona, call opening script, and owner message alerts
           </p>
         </div>
         <button className="btn btn-primary" type="submit" disabled={saving}>
@@ -151,7 +151,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>About Diffic Digital</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>About Deific Digital</label>
             <textarea
               className="textarea"
               rows={2}
@@ -289,7 +289,7 @@ export const SettingsPage: React.FC = () => {
             <textarea
               className="textarea"
               rows={3}
-              placeholder="Any extra Diffic Digital call instructions appended to the Master Prompt..."
+              placeholder="Any extra Deific Digital call instructions appended to the Master Prompt..."
               value={settings.system_prompt_extra}
               onChange={(e) => setSettings({ ...settings, system_prompt_extra: e.target.value })}
             />

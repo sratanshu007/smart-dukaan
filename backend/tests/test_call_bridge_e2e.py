@@ -15,7 +15,7 @@ from app.tools.store_tools import execute_gemini_tool
 
 
 class FakeGenuineLeadGeminiRunner:
-    """Simulates a Diffic Digital genuine business inquiry call + end_call execution."""
+    """Simulates a Deific Digital genuine business inquiry call + end_call execution."""
 
     def __init__(self, model_name, voice_name, system_instruction, tool_ctx, callbacks) -> None:
         self.active_model = model_name
@@ -48,7 +48,7 @@ class FakeGenuineLeadGeminiRunner:
     async def _simulate_call(self) -> None:
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Hello! Thank you for calling Diffic Digital. I am your AI Assistant. "
+            "Hello! Thank you for calling Deific Digital. I am your AI Assistant. "
             "Could you please tell me what kind of application you want to build or what type of automation you need for your business?"
         )
         await self.callbacks.on_audio_24k(b"\x10\x02" * 1440)
@@ -94,7 +94,7 @@ class FakeGenuineLeadGeminiRunner:
         await self.callbacks.on_interrupted()
 
         await self.callbacks.on_output_transcript(
-            "Thank you! I have noted your requirements. The Diffic Digital team will contact you soon. Have a wonderful day!"
+            "Thank you! I have noted your requirements. The Deific Digital team will contact you soon. Have a wonderful day!"
         )
         end_res = await execute_gemini_tool(
             "end_call",
@@ -111,7 +111,7 @@ class FakeSpamGeminiRunner(FakeGenuineLeadGeminiRunner):
     async def _simulate_call(self) -> None:
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Hello! Thank you for calling Diffic Digital. I am your AI Assistant."
+            "Hello! Thank you for calling Deific Digital. I am your AI Assistant."
         )
         await self.callbacks.on_audio_24k(b"\x10\x02" * 960)
         await self.callbacks.on_turn_complete()
@@ -121,7 +121,7 @@ class FakeSpamGeminiRunner(FakeGenuineLeadGeminiRunner):
         )
         await self.callbacks.on_input_transcript("Please share your card details for activation.")
         await self.callbacks.on_output_transcript(
-            "Thank you, but we are not interested at the moment. This is Diffic Digital's business inquiry line."
+            "Thank you, but we are not interested at the moment. This is Deific Digital's business inquiry line."
         )
         end_res = await execute_gemini_tool(
             "end_call",

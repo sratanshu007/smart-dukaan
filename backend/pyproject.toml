@@ -1,7 +1,7 @@
 [project]
-name = "diffic-digital-voice-agent"
+name = "deific-digital-voice-agent"
 version = "1.0.0"
-description = "Production AI Business Inquiry Voice Assistant for Diffic Digital using Google Gemini Live API and Plivo Voice Streaming"
+description = "Production AI Business Inquiry Voice Assistant for Deific Digital using Google Gemini Live API and Plivo Voice Streaming"
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]

@@ -1,6 +1,6 @@
-# Diffic Digital — AI Business Inquiry Voice Assistant
+# Deific Digital — AI Business Inquiry Voice Assistant
 
-Real-time bidirectional AI Voice Assistant for **Diffic Digital (Applications & Business Automation)**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
+Real-time bidirectional AI Voice Assistant for **Deific Digital (Applications & Business Automation)**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
 
 > **Note:** Preloaded software & automation offerings (`DD-*`, `is_demo_data=true`) are verified reference capabilities without unverified pricing/timelines. External credentials (`GEMINI_API_KEY`, Plivo India KYC & DID, Meta WhatsApp Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live external delivery.
 
@@ -19,7 +19,7 @@ Real-time bidirectional AI Voice Assistant for **Diffic Digital (Applications & 
      - Uses official `google-genai` SDK (`client.aio.live.connect`, `v1beta`, `gemini-4-live` default with fallback candidates).
      - Native Hindi, English, and Hinglish speech understanding & spoken responses, server VAD barge-in, sliding-window context compression, `GoAway` session resumption, input/output audio transcripts, and live function calling.
 
-2. **Database-Grounded Diffic Digital Tools (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
+2. **Database-Grounded Deific Digital Tools (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
    - `get_company_information`, `search_services`, `save_business_lead`, `record_owner_message_and_callback`, `send_customer_whatsapp_summary`, and `end_call` (`[END_CALL]`).
    - Verified Application & Business Automation catalog covering Mobile Apps, Web Apps, E-Commerce Platforms, Custom CRM & Dashboards, Custom Software, WhatsApp Automation, AI Calling, Chatbots, Lead Automation, and Invoice Automation.
    - Priority call handling: IVR/spam/telemarketing/timepass auto-termination (`end_call` + Plivo REST hangup), Section 7 owner Message Taking Flow, and strict pricing/timeline deferral.
@@ -34,7 +34,7 @@ Real-time bidirectional AI Voice Assistant for **Diffic Digital (Applications & 
      - Calls, Classification (`genuine_lead`, `owner_message`, `ivr_spam`, `telemarketing`, `time_wasting`), & Transcripts
      - Business Leads (`DD-10001+` Section 11 Checklist), Owner Messages & Notification Queue
      - Verified Solutions & Services Catalog CRUD
-     - Diffic Digital Agency Settings, Master Opening Script & Owner Alerts
+     - Deific Digital Agency Settings, Master Opening Script & Owner Alerts
      - Telephony Setup & Plivo-Protocol Audio Diagnostic Console
 
 ---

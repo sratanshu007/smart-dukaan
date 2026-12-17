@@ -52,7 +52,7 @@ class StoreSetting(Base):
     __tablename__ = "store_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    store_name: Mapped[str] = mapped_column(String(160), default="Diffic Digital")
+    store_name: Mapped[str] = mapped_column(String(160), default="Deific Digital")
     address: Mapped[str] = mapped_column(Text, default="")
     opening_hours: Mapped[str] = mapped_column(String(200), default="")
     support_email: Mapped[str] = mapped_column(String(160), default="")
@@ -68,7 +68,7 @@ class StoreSetting(Base):
     recording_notice_text: Mapped[str] = mapped_column(Text, default="")
     gemini_model: Mapped[str] = mapped_column(String(120), default="gemini-4-live")
     gemini_voice: Mapped[str] = mapped_column(String(80), default="Kore")
-    manager_name: Mapped[str] = mapped_column(String(120), default="Diffic Digital Team")
+    manager_name: Mapped[str] = mapped_column(String(120), default="Deific Digital Team")
     manager_phone: Mapped[str] = mapped_column(String(32), default="")
     manager_available: Mapped[bool] = mapped_column(Boolean, default=False)
     owner_phone: Mapped[str] = mapped_column(String(32), default="")
@@ -167,7 +167,7 @@ class CustomerEnquiry(Base):
     additional_instructions: Mapped[str] = mapped_column(Text, default="")
     requirement: Mapped[str] = mapped_column(Text, default="")
     ai_summary: Mapped[str] = mapped_column(Text, default="")
-    action_required: Mapped[str] = mapped_column(String(200), default="Diffic Digital team follow-up")
+    action_required: Mapped[str] = mapped_column(String(200), default="Deific Digital team follow-up")
     callback_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     whatsapp_summary_sent: Mapped[bool] = mapped_column(Boolean, default=False)
     customer_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)

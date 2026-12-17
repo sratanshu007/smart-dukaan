@@ -617,8 +617,8 @@ async def send_test_notification(
         project_application="Both",
         specifications="Lead pipeline, multi-user roles, WhatsApp notifications",
         requirement="Custom Web CRM + WhatsApp lead automation to replace manual spreadsheets",
-        ai_summary="Diagnostic test lead triggered from Diffic Digital Admin Console.",
-        action_required="Diffic Digital team verification test",
+        ai_summary="Diagnostic test lead triggered from Deific Digital Admin Console.",
+        action_required="Deific Digital team verification test",
         callback_requested=True,
         customer_confirmed=True,
         follow_up_required=True,
@@ -813,7 +813,7 @@ async def diagnostic_voice_stream(websocket: WebSocket) -> None:
         websocket=websocket,
         call_uuid=call_uuid,
         caller_number="Admin-Diagnostic",
-        called_number="Diffic-Digital-Console",
+        called_number="Deific-Digital-Console",
         is_diagnostic=True,
     )
     await bridge.run()

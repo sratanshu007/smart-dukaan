@@ -65,7 +65,7 @@ async def _generate_gemini_summary(transcript_lines: list[str]) -> dict[str, Any
         return None
     convo = "\n".join(transcript_lines[-45:])
     prompt = (
-        "Analyze this Diffic Digital AI Voice Assistant incoming business inquiry call transcript "
+        "Analyze this Deific Digital AI Voice Assistant incoming business inquiry call transcript "
         "and return ONLY a compact JSON object following the Internal Lead Information Checklist.\n"
         "Leave unprovided fields as empty string '' — NEVER invent missing details.\n"
         "Keys:\n"
@@ -114,7 +114,7 @@ async def finalize_call_session(
     hangup_cause: str | None = None,
     error_message: str | None = None,
 ) -> None:
-    """Persist call duration, classification, AI summary, and auto-capture valid Diffic Digital leads."""
+    """Persist call duration, classification, AI summary, and auto-capture valid Deific Digital leads."""
     async with AsyncSessionLocal() as db:
         session = await db.get(CallSession, call_session_id)
         if session is None:
@@ -241,7 +241,7 @@ async def finalize_call_session(
                     ai_summary=session.ai_summary or "",
                     action_required=str(
                         (parsed.get("action_required") if parsed else "")
-                        or "Diffic Digital team follow-up"
+                        or "Deific Digital team follow-up"
                     ),
                     callback_requested=bool(
                         (parsed and parsed.get("callback_requested"))

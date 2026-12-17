@@ -416,7 +416,7 @@ class PlivoGeminiCallBridge:
                     if self.gemini:
                         await self.gemini.send_text_prompt(
                             "Customer has been quiet for 18 seconds. Gently ask once in their preferred language "
-                            "if they are still on the line and how Diffic Digital can assist with their application or automation need."
+                            "if they are still on the line and how Deific Digital can assist with their application or automation need."
                         )
         except asyncio.CancelledError:
             pass

@@ -20,7 +20,7 @@ from app.tools.store_tools import (
 from app.voice.prompts import build_smart_dukaan_system_instruction
 
 
-async def test_diffic_digital_catalog_master_prompt_leads_and_owner_messages(monkeypatch) -> None:
+async def test_deific_digital_catalog_master_prompt_leads_and_owner_messages(monkeypatch) -> None:
     await init_db()
     async with AsyncSessionLocal() as db:
         await ensure_seed_data(db)
@@ -39,7 +39,7 @@ async def test_diffic_digital_catalog_master_prompt_leads_and_owner_messages(mon
             "Invoice & Workflow Automation",
         }.issubset(categories)
 
-        # Gemini search_services omits pricing and enforces Diffic Digital scope policy
+        # Gemini search_services omits pricing and enforces Deific Digital scope policy
         search_res = await execute_gemini_tool(
             "search_services",
             {"query": "WhatsApp automation CRM"},
@@ -50,7 +50,7 @@ async def test_diffic_digital_catalog_master_prompt_leads_and_owner_messages(mon
         assert "exact pricing and delivery timeline" in search_res["policy"].lower()
 
         info = await get_store_information(db)
-        assert info["company_name"] == "Diffic Digital"
+        assert info["company_name"] == "Deific Digital"
         assert info["opening_hours"]
         assert info["core_offerings"]
 
@@ -58,7 +58,7 @@ async def test_diffic_digital_catalog_master_prompt_leads_and_owner_messages(mon
         store = await db.get(StoreSetting, 1)
         prompt = build_smart_dukaan_system_instruction(store, caller_number="+919876543210")
         assert (
-            "Hello! Thank you for calling Diffic Digital. I am your AI Assistant. "
+            "Hello! Thank you for calling Deific Digital. I am your AI Assistant. "
             "Could you please tell me what kind of application you want to build "
             "or what type of automation you need for your business?"
         ) in prompt
@@ -70,7 +70,7 @@ async def test_diffic_digital_catalog_master_prompt_leads_and_owner_messages(mon
         assert "+919876543210" in prompt
         assert "end_call" in prompt
 
-        # Save structured Diffic Digital Lead (Section 11 Checklist)
+        # Save structured Deific Digital Lead (Section 11 Checklist)
         ctx = ToolRuntimeContext(caller_number="+919876543210")
         lead = await save_business_lead(
             db,
@@ -102,7 +102,7 @@ async def test_diffic_digital_catalog_master_prompt_leads_and_owner_messages(mon
             ctx=ToolRuntimeContext(caller_number="+919876543210"),
             customer_name="Rohan Kapoor",
             phone_number="+919876543210",
-            message="Please ask the Diffic Digital founder to call me back regarding our enterprise AI calling project.",
+            message="Please ask the Deific Digital founder to call me back regarding our enterprise AI calling project.",
             priority="urgent",
         )
         assert owner_msg["saved"] is True
@@ -151,7 +151,7 @@ async def test_diffic_digital_catalog_master_prompt_leads_and_owner_messages(mon
         assert saved_lead.requirement_type == "Both"
 
 
-async def test_legacy_brand_and_electrical_catalog_migration_to_diffic_digital(monkeypatch) -> None:
+async def test_legacy_brand_and_electrical_catalog_migration_to_deific_digital(monkeypatch) -> None:
     await init_db()
     async with AsyncSessionLocal() as db:
         db.add(
@@ -184,7 +184,7 @@ async def test_legacy_brand_and_electrical_catalog_migration_to_diffic_digital(m
 
         store = await db.get(StoreSetting, 1)
         assert store is not None
-        assert store.store_name == "Diffic Digital"
+        assert store.store_name == "Deific Digital"
         assert "Thank you for calling [COMPANY NAME]" in store.greeting_text
         assert "Mobile Apps" in store.brands_dealt_in
 
@@ -193,15 +193,19 @@ async def test_legacy_brand_and_electrical_catalog_migration_to_diffic_digital(m
         ).scalar_one_or_none()
         assert old_led is None
 
-    # Verify legacy env variables upgrade to Diffic Digital while custom names still work
+    # Verify legacy env variables upgrade to Deific Digital while custom names still work
     monkeypatch.setenv("STORE_NAME", "Smart Dukaan")
     monkeypatch.setenv("STORE_ADDRESS", "Sector 18, Noida")
     get_settings.cache_clear()
-    assert get_settings().store_name == "Diffic Digital"
+    assert get_settings().store_name == "Deific Digital"
 
     monkeypatch.setenv("STORE_NAME", "Shree DM Electric Company")
     get_settings.cache_clear()
-    assert get_settings().store_name == "Diffic Digital"
+    assert get_settings().store_name == "Deific Digital"
+
+    monkeypatch.setenv("STORE_NAME", "Diffic Digital")
+    get_settings.cache_clear()
+    assert get_settings().store_name == "Deific Digital"
 
     monkeypatch.setenv("STORE_NAME", "Acme Automation Labs")
     get_settings.cache_clear()

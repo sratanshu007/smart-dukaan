@@ -121,7 +121,7 @@ export const ProductsPage: React.FC = () => {
   };
 
   const deleteProduct = async (id: number) => {
-    if (!window.confirm("Archive this solution from Diffic Digital's verified catalog?")) return;
+    if (!window.confirm("Archive this solution from Deific Digital's verified catalog?")) return;
     await apiRequest(`/api/admin/products/${id}`, { method: "DELETE" });
     await loadProducts();
   };
@@ -132,7 +132,7 @@ export const ProductsPage: React.FC = () => {
         <div>
           <h2 style={{ margin: 0, fontSize: 22 }}>Solutions & Services Catalog ({products.length})</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Verified application & automation offerings used by Diffic Digital's AI assistant (exact pricing & deadlines are scoped manually)
+            Verified application & automation offerings used by Deific Digital's AI assistant (exact pricing & deadlines are scoped manually)
           </p>
         </div>
 

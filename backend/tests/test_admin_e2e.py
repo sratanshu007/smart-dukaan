@@ -30,7 +30,7 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         # 4. Built React SPA is served on root /
         spa = client.get("/")
         assert spa.status_code == 200
-        assert "Diffic Digital" in spa.text
+        assert "Deific Digital" in spa.text
 
         # 5. Dashboard & Status
         dash = client.get("/api/admin/dashboard", headers=auth)

@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ROOT_DIR = Path(__file__).resolve().parents[3]
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
-DEFAULT_STORE_NAME = "Diffic Digital"
+DEFAULT_STORE_NAME = "Deific Digital"
 DEFAULT_STORE_ADDRESS = "Available Pan-India & Remote (Update office address in Agency Settings)"
 DEFAULT_STORE_SUPPORT_EMAIL = ""
 DEFAULT_DELIVERY_AVAILABILITY = (
@@ -18,12 +18,12 @@ DEFAULT_DELIVERY_AVAILABILITY = (
 )
 
 _LEGACY_STORE_NAME_RE = re.compile(
-    r"^\s*(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?)"
-    r"(?:\s*\([^)]*\))?(?:\s*[—-]?\s*ai\s+voice\s+care)?\s*$",
+    r"^\s*(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?|diffic[\s_-]*digital)"
+    r"(?:\s*\([^)]*\))?(?:\s*[—-]?\s*ai\s+voice\s+(?:care|assistant))?\s*$",
     re.IGNORECASE,
 )
 _LEGACY_INLINE_BRAND_RE = re.compile(
-    r"(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?)",
+    r"(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?|diffic[\s_-]*digital)",
     re.IGNORECASE,
 )
 _SHOP_PLACEHOLDER_RE = re.compile(r"\[(?:SHOP|COMPANY)\s*NAME\]", re.IGNORECASE)
@@ -97,7 +97,7 @@ class Settings(BaseSettings):
 
     # App & Network
     app_name: str = Field(
-        default="Diffic Digital — AI Voice Assistant", alias="APP_NAME"
+        default="Deific Digital — AI Voice Assistant", alias="APP_NAME"
     )
     app_env: str = Field(default="development", alias="APP_ENV")
     host: str = Field(default="0.0.0.0", alias="HOST")
@@ -159,8 +159,8 @@ class Settings(BaseSettings):
     msg91_sender_id: str = Field(default="SMRTDU", alias="MSG91_SENDER_ID")
     plivo_sms_sender_id: str = Field(default="", alias="PLIVO_SMS_SENDER_ID")
 
-    # Company Defaults (Diffic Digital — Apps & Business Automation)
-    store_name: str = Field(default="Diffic Digital", alias="STORE_NAME")
+    # Company Defaults (Deific Digital — Apps & Business Automation)
+    store_name: str = Field(default="Deific Digital", alias="STORE_NAME")
     store_address: str = Field(
         default=DEFAULT_STORE_ADDRESS,
         alias="STORE_ADDRESS",
@@ -192,7 +192,7 @@ class Settings(BaseSettings):
     )
     store_business_info: str = Field(
         default=(
-            "Diffic Digital specializes in custom software applications (Android/iOS, Web, E-Commerce, "
+            "Deific Digital specializes in custom software applications (Android/iOS, Web, E-Commerce, "
             "Dashboards, CRM) and business workflow automation (WhatsApp automation, AI calling, chatbots, "
             "lead management, CRM integration, and invoice automation)."
         ),
@@ -207,7 +207,7 @@ class Settings(BaseSettings):
     def _upgrade_legacy_app_name(cls, v: object) -> str:
         text = str(v or "").strip()
         if not text or _LEGACY_INLINE_BRAND_RE.search(text):
-            return f"{DEFAULT_STORE_NAME} — AI Voice Care"
+            return f"{DEFAULT_STORE_NAME} — AI Voice Assistant"
         return text
 
     @field_validator("store_name", mode="before")
@@ -252,9 +252,9 @@ class Settings(BaseSettings):
     @classmethod
     def _upgrade_legacy_business_info(cls, v: object) -> str:
         text = str(v or "").strip()
-        if not text or "electrical goods supplier" in text.lower():
+        if not text or "electrical goods supplier" in text.lower() or "diffic digital" in text.lower():
             return (
-                "Diffic Digital specializes in custom software applications (Android/iOS, Web, E-Commerce, "
+                "Deific Digital specializes in custom software applications (Android/iOS, Web, E-Commerce, "
                 "Dashboards, CRM) and business workflow automation (WhatsApp automation, AI calling, chatbots, "
                 "lead management, CRM integration, and invoice automation)."
             )

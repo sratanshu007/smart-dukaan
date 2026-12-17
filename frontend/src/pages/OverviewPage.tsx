@@ -74,7 +74,7 @@ export const OverviewPage: React.FC<Props> = ({
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Diffic Digital — Operations Overview</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Deific Digital — Operations Overview</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
             Live Plivo PSTN voice bridge, AI lead qualification, owner message capture, and spam/IVR termination
           </p>

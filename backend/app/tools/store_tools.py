@@ -45,7 +45,7 @@ async def _next_enquiry_code(db: AsyncSession) -> str:
 
 
 async def get_store_information(db: AsyncSession) -> dict[str, Any]:
-    """Return Diffic Digital verified company info, supported solutions, hours, and line readiness."""
+    """Return Deific Digital verified company info, supported solutions, hours, and line readiness."""
     return await get_store_info_dict(db)
 
 
@@ -56,7 +56,7 @@ async def search_services(
     solution_track: str | None = None,
     limit: int = 6,
 ) -> dict[str, Any]:
-    """Search Diffic Digital's verified application & automation capabilities (pricing strictly omitted)."""
+    """Search Deific Digital's verified application & automation capabilities (pricing strictly omitted)."""
     items = await search_products_db(
         db,
         query=query,
@@ -77,7 +77,7 @@ async def search_services(
 
 
 async def get_service_details(db: AsyncSession, service_name_or_code: str) -> dict[str, Any]:
-    """Get verified details for a specific Diffic Digital app/automation offering (no pricing)."""
+    """Get verified details for a specific Deific Digital app/automation offering (no pricing)."""
     item = await find_single_product(db, service_name_or_code)
     if not item:
         return {
@@ -107,10 +107,10 @@ async def save_business_lead(
     customer_confirmed: bool = False,
     callback_requested: bool = True,
     follow_up_required: bool = True,
-    action_required: str = "Diffic Digital team to review lead and contact customer",
+    action_required: str = "Deific Digital team to review lead and contact customer",
 ) -> dict[str, Any]:
     """
-    Save or update a structured Diffic Digital lead following Section 11 Internal Lead Checklist.
+    Save or update a structured Deific Digital lead following Section 11 Internal Lead Checklist.
     Leaves any unprovided fields blank — never invents missing details.
     """
     caller_clean = _clean_phone(phone_number) or _clean_phone(ctx.caller_number) or phone_number.strip()
@@ -179,7 +179,7 @@ async def save_business_lead(
             additional_instructions=additional_notes.strip(),
             requirement=summary_text,
             ai_summary=ai_summary,
-            action_required=action_required.strip() or "Diffic Digital team to contact customer",
+            action_required=action_required.strip() or "Deific Digital team to contact customer",
             lead_category="business_lead",
             callback_requested=bool(callback_requested),
             customer_confirmed=bool(customer_confirmed),
@@ -258,7 +258,7 @@ async def save_business_lead(
         "truthfulness_note": (
             "Lead saved in internal database. Check `notifications`: if external WhatsApp/SMS "
             "status is 'pending', NEVER claim an external message was delivered to the owner — "
-            "only state that requirements were noted for the Diffic Digital team."
+            "only state that requirements were noted for the Deific Digital team."
         ),
     }
 
@@ -303,7 +303,7 @@ async def record_owner_message_and_callback(
         customer_message=msg_clean,
         requirement=msg_clean or "Customer requested callback from owner/human team",
         ai_summary=f"Owner/Human Request from {customer_name.strip() or 'Caller'}: {msg_clean}".strip(),
-        action_required="Pass message to owner / Diffic Digital human callback",
+        action_required="Pass message to owner / Deific Digital human callback",
         lead_category="owner_message",
         callback_requested=True,
         customer_confirmed=True,
@@ -404,7 +404,7 @@ async def send_customer_whatsapp_summary(
             product_interested="Business Inquiry",
             requirement=summary_text.strip(),
             ai_summary=summary_text.strip() or "WhatsApp follow-up requested.",
-            action_required="Diffic Digital team WhatsApp follow-up",
+            action_required="Deific Digital team WhatsApp follow-up",
             customer_confirmed=True,
             follow_up_required=True,
             status="new",
@@ -455,12 +455,12 @@ async def send_customer_whatsapp_summary(
 
 
 def get_gemini_tool_declarations() -> list[types.Tool]:
-    """Return official Gemini Live FunctionDeclarations aligned with Diffic Digital Master Prompt."""
+    """Return official Gemini Live FunctionDeclarations aligned with Deific Digital Master Prompt."""
     declarations = [
         types.FunctionDeclaration(
             name="get_company_information",
             description=(
-                "Get verified Diffic Digital information: company name, capabilities, business hours, "
+                "Get verified Deific Digital information: company name, capabilities, business hours, "
                 "contact info, and whether automated external integrations are active."
             ),
             parameters={"type": "OBJECT", "properties": {}},
@@ -468,7 +468,7 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         types.FunctionDeclaration(
             name="search_services",
             description=(
-                "Search Diffic Digital's verified application and automation solutions catalog "
+                "Search Deific Digital's verified application and automation solutions catalog "
                 "(Android/iOS apps, web apps, e-commerce, CRM, WhatsApp automation, AI calling, chatbots, invoice automation). "
                 "Pricing and delivery timelines are never included here."
             ),
@@ -483,7 +483,7 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         types.FunctionDeclaration(
             name="save_business_lead",
             description=(
-                "Save or update a qualified Diffic Digital lead per the Internal Lead Information Checklist "
+                "Save or update a qualified Deific Digital lead per the Internal Lead Information Checklist "
                 "(Call ONLY after summarizing and receiving customer confirmation). Leave unprovided fields empty — NEVER invent data."
             ),
             parameters={
@@ -510,7 +510,7 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
                     "additional_notes": {"type": "STRING", "description": "Any additional customer notes"},
                     "requirement_summary": {"type": "STRING", "description": "Concise natural-language summary of confirmed requirements"},
                     "customer_confirmed": {"type": "BOOLEAN", "description": "True only after customer confirmed the repeated summary"},
-                    "callback_requested": {"type": "BOOLEAN", "description": "Whether customer wants a Diffic Digital team callback"},
+                    "callback_requested": {"type": "BOOLEAN", "description": "Whether customer wants a Deific Digital team callback"},
                 },
                 "required": ["requirement_type", "requirement_summary", "customer_confirmed"],
             },
@@ -583,7 +583,7 @@ async def execute_gemini_tool(
     args: dict[str, Any] | None,
     ctx: ToolRuntimeContext,
 ) -> dict[str, Any]:
-    """Execute a named Diffic Digital backend tool inside an isolated DB session."""
+    """Execute a named Deific Digital backend tool inside an isolated DB session."""
     params = args or {}
     async with AsyncSessionLocal() as db:
         if name in {"get_company_information", "get_store_information"}:
@@ -632,7 +632,7 @@ async def execute_gemini_tool(
                 callback_requested=bool(params.get("callback_requested", True)),
                 follow_up_required=bool(params.get("follow_up_required", True)),
                 action_required=str(
-                    params.get("action_required", "Diffic Digital team to contact customer")
+                    params.get("action_required", "Deific Digital team to contact customer")
                 ),
             )
         if name in {"record_owner_message_and_callback", "request_manager_callback"}:

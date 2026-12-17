@@ -260,11 +260,12 @@ def _is_old_greeting(text: str | None) -> bool:
         or "main shop ki ai assistant bol rahi hoon" in low
         or "smart dukaan" in low
         or "shree dm electric" in low
+        or "diffic digital" in low
     )
 
 
 async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
-    """Idempotently seed StoreSetting, AdminUser, and Diffic Digital verified solutions catalog."""
+    """Idempotently seed StoreSetting, AdminUser, and Deific Digital verified solutions catalog."""
     settings = get_settings()
     created_products = 0
 
@@ -290,7 +291,7 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
                 recording_notice_text=DEFAULT_RECORDING_NOTICE,
                 gemini_model=settings.gemini_live_model,
                 gemini_voice=settings.gemini_voice_name,
-                manager_name="Diffic Digital Team",
+                manager_name="Deific Digital Team",
                 manager_phone=settings.manager_phone_number,
                 manager_available=False,
                 owner_phone=settings.owner_phone_number,
@@ -315,8 +316,11 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             existing_store.support_email = settings.store_support_email
         if (existing_store.recording_notice_text or "").strip().startswith("Quality aur training ke liye"):
             existing_store.recording_notice_text = DEFAULT_RECORDING_NOTICE
-        if (existing_store.manager_name or "").strip() == "Rajesh Sharma (Quotation Executive)":
-            existing_store.manager_name = "Diffic Digital Team"
+        if (existing_store.manager_name or "").strip() in {
+            "Rajesh Sharma (Quotation Executive)",
+            "Diffic Digital Team",
+        }:
+            existing_store.manager_name = "Deific Digital Team"
         if (existing_store.opening_hours or "").strip() == "Monday to Saturday, 9:30 AM to 8:30 PM IST":
             existing_store.opening_hours = settings.store_opening_hours
         if not (existing_store.brands_dealt_in or "").strip() or any(
@@ -334,9 +338,11 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             existing_store.payment_options or ""
         ).lower():
             existing_store.payment_options = settings.store_payment_options
-        if not (existing_store.business_info or "").strip() or "electrical goods supplier" in (
-            existing_store.business_info or ""
-        ).lower():
+        if (
+            not (existing_store.business_info or "").strip()
+            or "electrical goods supplier" in (existing_store.business_info or "").lower()
+            or "diffic digital" in (existing_store.business_info or "").lower()
+        ):
             existing_store.business_info = settings.store_business_info
 
     # 2. Admin user
@@ -377,7 +383,7 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             for p in ref_prods.scalars().all():
                 p.is_active = False
 
-    # 4. Diffic Digital verified solutions catalog
+    # 4. Deific Digital verified solutions catalog
     existing_skus_res = await db.execute(select(Product.sku))
     existing_skus = set(existing_skus_res.scalars().all())
 
@@ -415,7 +421,7 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
     total_res = await db.execute(select(func.count(Product.id)).where(Product.is_active.is_(True)))
     total_products = int(total_res.scalar_one() or 0)
     logger.info(
-        "Seed verification complete: %d newly added, %d total active Diffic Digital solutions",
+        "Seed verification complete: %d newly added, %d total active Deific Digital solutions",
         created_products,
         total_products,
     )

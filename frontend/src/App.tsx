@@ -79,7 +79,7 @@ export const App: React.FC = () => {
   if (checkingAuth) {
     return (
       <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", color: "var(--text-muted)" }}>
-        Loading Diffic Digital Console...
+        Loading Deific Digital Console...
       </div>
     );
   }
@@ -104,7 +104,7 @@ export const App: React.FC = () => {
           <div className="brand-mark">DD</div>
           <div>
             <div className="font-display" style={{ fontWeight: 700, fontSize: 16, lineHeight: 1.2, color: "white" }}>
-              Diffic Digital
+              Deific Digital
             </div>
             <div style={{ fontSize: 11.5, color: "#94a3b8" }}>AI Business Inquiry Assistant</div>
           </div>
@@ -158,7 +158,7 @@ export const App: React.FC = () => {
           </div>
 
           <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-            Diffic Digital AI Voice Assistant (English · Hindi · Hinglish)
+            Deific Digital AI Voice Assistant (English · Hindi · Hinglish)
           </div>
         </header>
 

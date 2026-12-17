@@ -24,7 +24,7 @@ SUPPORTED_LIVE_MODELS = [
 ]
 
 SUPPORTED_VOICES = [
-    {"name": "Kore", "style": "Warm, clear & polite female voice (Recommended for Diffic Digital)"},
+    {"name": "Kore", "style": "Warm, clear & polite female voice (Recommended for Deific Digital)"},
     {"name": "Aoede", "style": "Friendly, expressive & bright female voice"},
     {"name": "Zephyr", "style": "Soft, polite & helpful female voice"},
     {"name": "Leda", "style": "Crisp & articulate female voice"},

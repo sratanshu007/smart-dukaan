@@ -49,7 +49,7 @@ export const LoginPage: React.FC<Props> = ({ onLoggedIn }) => {
             <PhoneCall size={20} />
           </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: 20, lineHeight: 1.25 }}>Diffic Digital</h1>
+            <h1 style={{ margin: 0, fontSize: 20, lineHeight: 1.25 }}>Deific Digital</h1>
             <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
               AI Voice Assistant Console
             </div>

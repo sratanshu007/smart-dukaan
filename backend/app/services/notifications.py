@@ -33,7 +33,7 @@ def normalize_indian_phone(phone: str | None, with_plus: bool = True) -> str:
 def format_owner_enquiry_message(
     enquiry: CustomerEnquiry,
     callback: CallbackRequest | None = None,
-    store_name: str = "Diffic Digital",
+    store_name: str = "Deific Digital",
 ) -> str:
     is_owner_msg = (
         getattr(enquiry, "lead_category", "") == "owner_message"
@@ -47,7 +47,7 @@ def format_owner_enquiry_message(
     action = enquiry.action_required or (
         "Owner / Team callback requested"
         if (enquiry.callback_requested or callback is not None)
-        else "Diffic Digital team follow-up"
+        else "Deific Digital team follow-up"
     )
     lines = [
         header,
@@ -95,7 +95,7 @@ def format_owner_enquiry_message(
 
 def format_customer_whatsapp_summary(
     enquiry: CustomerEnquiry,
-    store_name: str = "Diffic Digital",
+    store_name: str = "Deific Digital",
     message_type: str = "requirement_summary",
     custom_summary: str = "",
 ) -> str:
@@ -162,7 +162,7 @@ def build_whatsapp_payload(
                             {"type": "text", "text": enquiry.phone_number or "N/A"},
                             {"type": "text", "text": enquiry.product_interested or "Business Inquiry"},
                             {"type": "text", "text": getattr(enquiry, "requirement_type", "") or "Inquiry"},
-                            {"type": "text", "text": enquiry.action_required or "Diffic Digital follow-up"},
+                            {"type": "text", "text": enquiry.action_required or "Deific Digital follow-up"},
                         ],
                     }
                 ],
