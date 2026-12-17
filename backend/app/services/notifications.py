@@ -8,7 +8,7 @@ import plivo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
+from app.core.config import get_settings, resolve_store_name
 from app.core.redis_client import state_store
 from app.db.models import CallbackRequest, CustomerEnquiry, NotificationDelivery, StoreSetting
 
@@ -355,7 +355,9 @@ async def enqueue_and_dispatch_owner_notifications(
     """
     settings = get_settings()
     store_setting = await db.get(StoreSetting, 1)
-    store_name = store_setting.store_name if store_setting else settings.store_name
+    store_name = resolve_store_name(
+        store_setting.store_name if store_setting else None, settings.store_name
+    )
     owner_phone_raw = (
         (store_setting.owner_phone if store_setting and store_setting.owner_phone else "")
         or settings.owner_phone_number
@@ -439,7 +441,9 @@ async def enqueue_and_dispatch_customer_whatsapp(
     """
     settings = get_settings()
     store_setting = await db.get(StoreSetting, 1)
-    store_name = store_setting.store_name if store_setting else settings.store_name
+    store_name = resolve_store_name(
+        store_setting.store_name if store_setting else None, settings.store_name
+    )
     recipient = normalize_indian_phone(whatsapp_number, with_plus=True)
 
     if not recipient:

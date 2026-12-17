@@ -10,7 +10,11 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_admin
-from app.core.config import get_settings
+from app.core.config import (
+    get_settings,
+    resolve_store_address,
+    resolve_store_name,
+)
 from app.core.redis_client import state_store
 from app.core.security import decode_access_token
 from app.db.base import get_db
@@ -211,9 +215,10 @@ def _ser_notification(n: NotificationDelivery) -> dict[str, Any]:
 
 
 def _ser_settings(s: StoreSetting) -> dict[str, Any]:
+    app_settings = get_settings()
     return {
-        "store_name": s.store_name,
-        "address": s.address,
+        "store_name": resolve_store_name(s.store_name, app_settings.store_name),
+        "address": resolve_store_address(s.address, app_settings.store_address),
         "opening_hours": s.opening_hours,
         "support_email": s.support_email,
         "contact_number": s.contact_number,
@@ -751,7 +756,7 @@ async def diagnostic_voice_stream(websocket: WebSocket) -> None:
         websocket=websocket,
         call_uuid=call_uuid,
         caller_number="Admin-Diagnostic",
-        called_number="Smart-Dukaan-Console",
+        called_number="Shree-DM-Electric-Console",
         is_diagnostic=True,
     )
     await bridge.run()

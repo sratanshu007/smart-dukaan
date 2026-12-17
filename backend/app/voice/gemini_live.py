@@ -214,7 +214,8 @@ class GeminiLiveSessionRunner:
                         self._greeted = True
                         await self.send_text_prompt(
                             "A customer has just connected on the phone call. "
-                            "Immediately welcome them now using your exact CALL OPENING greeting."
+                            "Immediately welcome them now using your exact CALL OPENING greeting word-for-word, "
+                            "clearly speaking the exact shop name shown in CALL OPENING."
                         )
 
                     await self._receive_loop(session)

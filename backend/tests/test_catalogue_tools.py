@@ -236,6 +236,35 @@ async def test_legacy_electronics_migration_cleanup() -> None:
         assert legacy_phone is None
 
 
+async def test_legacy_env_overrides_and_mixed_case_greeting_upgrade(monkeypatch) -> None:
+    monkeypatch.setenv("STORE_NAME", "Smart Dukaan")
+    monkeypatch.setenv(
+        "STORE_ADDRESS",
+        "Shop No. 14, Ground Floor, Electrical Market, Sector 18, Noida, Uttar Pradesh 201301",
+    )
+    get_settings.cache_clear()
+    settings = get_settings()
+    assert settings.store_name == "Shree DM Electric Company"
+    assert settings.store_address == "Coca-Cola Chauraha, Kanpur, Uttar Pradesh"
+
+    legacy_row = StoreSetting(
+        id=1,
+        store_name="smartdukaan",
+        address="Sector 18, Noida",
+        greeting_text="Namaste! smart dukaan mein aapka swagat hai.",
+    )
+    prompt = build_smart_dukaan_system_instruction(legacy_row)
+    assert "Namaste! Shree DM Electric Company mein aapka swagat hai." in prompt
+    assert "Coca-Cola Chauraha, Kanpur, Uttar Pradesh" in prompt
+    assert "Smart Dukaan" not in prompt
+
+    # Non-legacy custom store names continue to work unchanged
+    monkeypatch.setenv("STORE_NAME", "Kanpur Electrical Mart")
+    get_settings.cache_clear()
+    assert get_settings().store_name == "Kanpur Electrical Mart"
+    get_settings.cache_clear()
+
+
 async def test_gemini_tool_declarations_and_additive_schema_upgrade() -> None:
     tools = get_gemini_tool_declarations()
     names = {fd.name for t in tools for fd in (t.function_declarations or [])}

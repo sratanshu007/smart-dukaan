@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 
 import plivo
 
-from app.core.config import get_settings
+from app.core.config import get_settings, resolve_store_name
 from app.services.notifications import normalize_indian_phone
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ def build_answer_stream_xml(
     with safe non-silent fallback if Gemini credentials are missing.
     """
     settings = get_settings()
-    effective_store = (store_name or settings.store_name or "Shree DM Electric Company").strip()
+    effective_store = resolve_store_name(store_name, settings.store_name)
     response = plivo.xml.ResponseElement()
 
     if not gemini_ready:

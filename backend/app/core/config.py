@@ -1,12 +1,77 @@
 from functools import lru_cache
 from pathlib import Path
+import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+DEFAULT_STORE_NAME = "Shree DM Electric Company"
+DEFAULT_STORE_ADDRESS = "Coca-Cola Chauraha, Kanpur, Uttar Pradesh"
+DEFAULT_STORE_SUPPORT_EMAIL = "support@shreedmelectric.in"
+DEFAULT_DELIVERY_AVAILABILITY = (
+    "Local and site delivery available across Kanpur and nearby areas depending on "
+    "order quantity and location; delivery schedule is confirmed along with the quotation."
+)
+
+_LEGACY_STORE_NAME_RE = re.compile(
+    r"^\s*smart[\s_-]*dukaan(?:\s*\([^)]*\))?(?:\s+ai\s+voice\s+care)?\s*$",
+    re.IGNORECASE,
+)
+_LEGACY_INLINE_BRAND_RE = re.compile(r"smart[\s_-]*dukaan", re.IGNORECASE)
+_SHOP_PLACEHOLDER_RE = re.compile(r"\[SHOP\s*NAME\]", re.IGNORECASE)
+
+
+def is_legacy_store_name(value: str | None) -> bool:
+    cleaned = (value or "").strip()
+    return not cleaned or bool(_LEGACY_STORE_NAME_RE.match(cleaned))
+
+
+def is_legacy_store_address(value: str | None) -> bool:
+    low = (value or "").strip().lower()
+    return not low or any(
+        marker in low for marker in ("electronics plaza", "sector 18", "noida")
+    )
+
+
+def resolve_store_name(
+    value: str | None, fallback: str = DEFAULT_STORE_NAME
+) -> str:
+    """Resolve active shop name, upgrading legacy 'Smart Dukaan' defaults."""
+    cleaned = (value or "").strip()
+    if not is_legacy_store_name(cleaned):
+        return cleaned
+    fb = (fallback or "").strip()
+    if not is_legacy_store_name(fb):
+        return fb
+    return DEFAULT_STORE_NAME
+
+
+def resolve_store_address(
+    value: str | None, fallback: str = DEFAULT_STORE_ADDRESS
+) -> str:
+    """Resolve active shop address, upgrading legacy Noida/Electronics Plaza defaults."""
+    cleaned = (value or "").strip()
+    if not is_legacy_store_address(cleaned):
+        return cleaned
+    fb = (fallback or "").strip()
+    if not is_legacy_store_address(fb):
+        return fb
+    return DEFAULT_STORE_ADDRESS
+
+
+def resolve_greeting_branding(
+    text: str | None, store_name: str, default_template: str
+) -> str:
+    """Substitute `[SHOP NAME]` and any leftover 'Smart Dukaan' text with `store_name`."""
+    raw = (text or "").strip() or default_template
+    resolved = _SHOP_PLACEHOLDER_RE.sub(store_name, raw)
+    if not is_legacy_store_name(store_name):
+        resolved = _LEGACY_INLINE_BRAND_RE.sub(store_name, resolved)
+    return resolved.strip()
 
 
 class Settings(BaseSettings):
@@ -116,6 +181,40 @@ class Settings(BaseSettings):
     recording_notice_enabled: bool = Field(
         default=False, alias="RECORDING_NOTICE_ENABLED"
     )
+
+    @field_validator("app_name", mode="before")
+    @classmethod
+    def _upgrade_legacy_app_name(cls, v: object) -> str:
+        text = str(v or "").strip()
+        if not text or _LEGACY_INLINE_BRAND_RE.search(text):
+            return f"{DEFAULT_STORE_NAME} — AI Voice Care"
+        return text
+
+    @field_validator("store_name", mode="before")
+    @classmethod
+    def _upgrade_legacy_store_name(cls, v: object) -> str:
+        return resolve_store_name(str(v) if v is not None else None)
+
+    @field_validator("store_address", mode="before")
+    @classmethod
+    def _upgrade_legacy_store_address(cls, v: object) -> str:
+        return resolve_store_address(str(v) if v is not None else None)
+
+    @field_validator("store_support_email", mode="before")
+    @classmethod
+    def _upgrade_legacy_email(cls, v: object) -> str:
+        text = str(v or "").strip()
+        if not text or text.lower() == "support@smartdukaan.in":
+            return DEFAULT_STORE_SUPPORT_EMAIL
+        return text
+
+    @field_validator("store_delivery_availability", mode="before")
+    @classmethod
+    def _upgrade_legacy_delivery(cls, v: object) -> str:
+        text = str(v or "").strip()
+        if not text or "ncr/city" in text.lower():
+            return DEFAULT_DELIVERY_AVAILABILITY
+        return text
 
     @property
     def normalized_database_url(self) -> str:

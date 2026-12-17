@@ -1,4 +1,9 @@
-from app.core.config import get_settings
+from app.core.config import (
+    get_settings,
+    resolve_greeting_branding,
+    resolve_store_address,
+    resolve_store_name,
+)
 from app.db.models import StoreSetting
 from app.services.notifications import normalize_indian_phone
 
@@ -10,10 +15,7 @@ DEFAULT_OPENING_TEMPLATE = (
 
 
 def _resolve_shop_placeholder(text: str, store_name: str) -> str:
-    resolved = text.replace("[SHOP NAME]", store_name)
-    if store_name.strip().lower() != "smart dukaan":
-        resolved = resolved.replace("Smart Dukaan", store_name)
-    return resolved.strip()
+    return resolve_greeting_branding(text, store_name, DEFAULT_OPENING_TEMPLATE)
 
 
 def build_smart_dukaan_system_instruction(
@@ -21,11 +23,11 @@ def build_smart_dukaan_system_instruction(
     caller_number: str = "",
 ) -> str:
     settings = get_settings()
-    store_name = (store.store_name if store and store.store_name else settings.store_name).strip()
-    address = (
-        store.address.strip()
-        if store and store.address and store.address.strip()
-        else settings.store_address
+    store_name = resolve_store_name(
+        store.store_name if store else None, settings.store_name
+    )
+    address = resolve_store_address(
+        store.address if store else None, settings.store_address
     )
     hours = (
         store.opening_hours.strip()

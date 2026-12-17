@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
+from app.core.config import get_settings, resolve_store_address, resolve_store_name
 from app.db.models import Product, StoreSetting
 
 CATEGORY_SYNONYMS: dict[str, str] = {
@@ -409,8 +409,8 @@ async def get_store_info_dict(db: AsyncSession) -> dict[str, Any]:
     )
 
     return {
-        "store_name": setting.store_name,
-        "address": setting.address or settings.store_address,
+        "store_name": resolve_store_name(setting.store_name, settings.store_name),
+        "address": resolve_store_address(setting.address, settings.store_address),
         "opening_hours": setting.opening_hours or settings.store_opening_hours,
         "contact_number": contact_num or "Not configured in shop knowledge base",
         "official_whatsapp_number": wa_num or "Not configured in shop knowledge base",

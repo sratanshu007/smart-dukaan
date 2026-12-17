@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSoc
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
+from app.core.config import get_settings, resolve_store_name
 from app.core.redis_client import state_store
 from app.core.security import verify_plivo_webhook
 from app.db.base import get_db
@@ -132,7 +132,9 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
         to_number=to_num,
         gemini_ready=bool(settings.gemini_api_key),
         manager_phone=manager_phone if (store is None or store.manager_available) else "",
-        store_name=store.store_name if store and store.store_name else settings.store_name,
+        store_name=resolve_store_name(
+            store.store_name if store else None, settings.store_name
+        ),
     )
     return Response(content=xml_body, media_type="application/xml")
 

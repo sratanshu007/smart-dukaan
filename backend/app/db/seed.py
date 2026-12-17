@@ -4,7 +4,12 @@ import logging
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
+from app.core.config import (
+    get_settings,
+    resolve_greeting_branding,
+    resolve_store_address,
+    resolve_store_name,
+)
 from app.core.security import hash_password
 from app.db.models import AdminUser, CustomerEnquiry, Product, StoreSetting
 
@@ -1156,21 +1161,23 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
         )
     else:
         # Upgrade legacy branding, greeting, address & empty electrical-shop fields smoothly
-        if (existing_store.store_name or "").strip().lower() in ("", "smart dukaan"):
-            existing_store.store_name = settings.store_name
+        existing_store.store_name = resolve_store_name(
+            existing_store.store_name, settings.store_name
+        )
         if (existing_store.greeting_text or "").strip() == LEGACY_ELECTRONICS_GREETING:
             existing_store.greeting_text = EXACT_AI_GREETING
-        elif "Smart Dukaan" in (existing_store.greeting_text or ""):
-            existing_store.greeting_text = existing_store.greeting_text.replace(
-                "Smart Dukaan", settings.store_name
+        elif (existing_store.greeting_text or "").strip():
+            upgraded_greeting = resolve_greeting_branding(
+                existing_store.greeting_text, "[SHOP NAME]", EXACT_AI_GREETING
             )
-        if (
-            not (existing_store.address or "").strip()
-            or "Electronics Plaza" in (existing_store.address or "")
-            or "Sector 18, Noida" in (existing_store.address or "")
-        ):
-            existing_store.address = settings.store_address
-        if (existing_store.support_email or "").strip() in ("", "support@smartdukaan.in"):
+            if upgraded_greeting != (existing_store.greeting_text or "").strip():
+                existing_store.greeting_text = upgraded_greeting
+        else:
+            existing_store.greeting_text = EXACT_AI_GREETING
+        existing_store.address = resolve_store_address(
+            existing_store.address, settings.store_address
+        )
+        if (existing_store.support_email or "").strip().lower() in ("", "support@smartdukaan.in"):
             existing_store.support_email = settings.store_support_email
         if not (existing_store.contact_number or "").strip():
             existing_store.contact_number = (
@@ -1186,7 +1193,7 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             existing_store.brands_dealt_in = settings.store_brands_dealt_in
         if (
             not (existing_store.delivery_availability or "").strip()
-            or "NCR/city" in (existing_store.delivery_availability or "")
+            or "ncr/city" in (existing_store.delivery_availability or "").lower()
         ):
             existing_store.delivery_availability = settings.store_delivery_availability
         if not (existing_store.payment_options or "").strip():
