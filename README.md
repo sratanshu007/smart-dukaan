@@ -1,16 +1,16 @@
-# SDZ Foods Products — AI Customer Care & Order Booking Executive
+# SDZ Foods Products — "Priya" AI Distributor & Customer Care Voice Agent
 
-Real-time bidirectional AI Calling Executive (Incoming & Outgoing) for **SDZ Foods Products — Bakery & Customer Care**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
+Real-time bidirectional AI Calling Executive (**"प्रिया" / Priya**) for **SDZ Foods Products** — built to handle **Daily Morning Outbound Distributor Order Calls** (`morning_order_call`) as well as incoming distributor/customer care calls — powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
 
-> **Note:** Preloaded bakery products (`SDZ-CAK-*`, `SDZ-COK-*`, `SDZ-BRD-*`, `SDZ-RSK-*`, `SDZ-PUF-*`, `SDZ-HMP-*`, `is_demo_data=true`) are editable demo catalog entries for immediate testing and customization. Update the **Product Catalogue** tab in the Admin Dashboard with your approved bakery price list and pack weights. External credentials (`GEMINI_API_KEY`, Plivo India KYC & DID, Meta WhatsApp Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live calls and notifications.
+> **Approved Distributor Price List (Tax Included · w.e.f. 10-10-2026):** Preloaded with all 11 official CB/Carton distributor SKUs (`SDZ-DST-001` through `SDZ-DST-011`) across Milk Rusk (`300gm` & `275gm`), Mawa Rusk, 70gm Rusk, Gattu Rusk, Dry Fruits Rusk, Custom Rusk, Suji Rusk, Biscuits & Nan Khatai, Dry Fruits Biscuits, and Jeera (Khari). External credentials (`GEMINI_API_KEY`, Plivo India KYC & DID, Meta WhatsApp Cloud API, MSG91 DLT SMS, optional `OWNER_REPORT_WEBHOOK_URL`) must be supplied in `.env` for live calls and external delivery.
 
 ---
 
 ## Implemented Architecture
 
-1. **Incoming & Outgoing Phone Call Flow (`backend/app/api/plivo.py`, `backend/app/voice/call_bridge.py`)**
-   - **Incoming Calls:** Plivo invokes `POST /api/plivo/answer` (verified via `X-Plivo-Signature-V3` + idempotency tracking) and connects bidirectional audio to Gemini Live.
-   - **Outgoing Calls:** Admin initiates an outgoing call from Dashboard (**Make Outgoing Call** / `POST /api/admin/calls/outbound` or **Call via AI** on any enquiry/callback) → backend calls Plivo `calls.create` (`ring_url` `/api/plivo/ring`, `answer_url` `/api/plivo/outbound-answer`, `hangup_url` `/api/plivo/hangup`) → when customer answers, Gemini Live greets specifically for that outgoing purpose.
+1. **Daily Morning Distributor & Inbound Call Flow (`backend/app/api/plivo.py`, `backend/app/voice/call_bridge.py`)**
+   - **Morning Outbound Distributor Calls:** Trigger calls for individual distributors (`POST /api/admin/distributors/{id}/call`), run sequential batches across active distributors (`POST /api/admin/distributors/call-batch` from the **Distributors** tab), or dial any mobile via **Calls → Make Outgoing Call** (`POST /api/admin/calls/outbound`) or **Enquiries → Call via AI**.
+   - **Inbound Calls:** Plivo invokes `POST /api/plivo/answer` (verified via `X-Plivo-Signature-V3` + idempotency tracking) and connects bidirectional audio to Gemini Live.
    - FastAPI returns Plivo `<Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-l16;rate=16000">` XML connecting to `WS /api/plivo/ws/stream` (or graceful `<Speak>` fallback if Gemini is unconfigured).
    - **Audio Engineering (`backend/app/audio/dsp.py`, `jitter.py`)**:
      - Supports both `audio/x-l16;rate=16000` (wideband 16kHz PCM16 LE) and `audio/x-mulaw;rate=8000` (ITU-T G.711 μ-law).
@@ -18,25 +18,27 @@ Real-time bidirectional AI Calling Executive (Incoming & Outgoing) for **SDZ Foo
      - `OutboundAudioPacer` frames 40ms packets, handles `clearAudio` instant barge-in flushing, and supports `checkpoint`/`playedStream` sync before live transfers or call hangup.
    - **Gemini Live Engine (`backend/app/voice/gemini_live.py`, `prompts.py`)**:
      - Uses official `google-genai` SDK (`client.aio.live.connect`, `v1beta`, `gemini-4-live` default with fallback candidates).
-     - Natural Hindi, Hinglish, and English voice executive persona, barge-in interruption handling, sliding-window context compression, `GoAway` session resumption, and live function calling.
+     - Injects live DB `{{product_list}}`, IST `{{today_date}}`, `{{distributor_name}}`, and `{{distributor_city}}` into Priya's prompt.
+     - Greets distributors politely in Hindi (`"गुड मॉर्निंग {{distributor_name}} जी! मैं प्रिया बोल रही हूँ SDZ Foods Products से। आपका दिन शुभ हो! आज {{today_date}} के लिए कोई ऑर्डर है क्या?"`), adapts dynamically to Hindi, Hinglish, or English, enforces short 1–2 sentence turns and 2-minute call pacing, handles busy callbacks, complaints, rate/scheme questions (`"मैं कन्फ़र्म करके आपको बताती हूँ।"`), wrong numbers, and voicemails.
 
-2. **Database-Grounded Bakery Tools & Always-Note Fallback (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
-   - `get_company_information`, `search_products`, `get_product_details`, `check_stock`, `calculate_order_total`, `create_customer_order`, `note_customer_request`, `create_wholesale_enquiry`, `log_customer_complaint`, `request_manager_callback`, `transfer_to_manager`, `send_customer_whatsapp_summary`, and `end_call`.
-   - Approved bakery catalog lookup (Cakes & Pastries, Cookies & Biscuits, Breads/Pav/Buns, Rusk & Khari, Puffs/Patties/Muffins, Festive Gift Hampers & Bulk Boxes) computes verified totals without guessing.
-   - **Always Note Any Request (Even Outside Catalogue):** Whenever a customer asks for a custom item, flavour, cake weight, or request NOT listed in the catalogue, `note_customer_request` (plus post-call fallback capture in `summary_service.py`) saves their full details and alerts the owner.
+2. **Database-Grounded CB Catalogue Tools & Milk Rusk Disambiguation (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
+   - 14 Gemini function tools: `get_company_information`, `search_products`, `get_product_details`, `check_stock`, `calculate_order_total`, `create_customer_order`, `create_wholesale_enquiry`, `log_customer_complaint`, `note_customer_request`, `record_distributor_call_outcome`, `request_manager_callback`, `transfer_to_manager`, `send_customer_whatsapp_summary`, and `end_call`.
+   - **Milk Rusk Size Rule:** Since Milk Rusk ships in two pack sizes (`300gm` at ₹775/CB and `275gm` at ₹695/CB), search/detail/order tools block un-sized `"Milk Rusk"` bookings until Priya asks the distributor to confirm `300gm` or `275gm`.
+   - **Always Note Out-of-List Requests (`"लिस्ट से बाहर"`):** Any item outside the approved 11-item CB list is captured cleanly in multi-item orders (`create_customer_order` `order_items`) or `note_customer_request` tagged `"लिस्ट से बाहर"` without guessing unverified rates or schemes.
 
-3. **Human Escalation & Owner Notifications (`backend/app/services/plivo_service.py`, `notifications.py`)**
+3. **Structured Post-Call Owner JSON Report, Escalation & Notifications (`backend/app/services/summary_service.py`, `notifications.py`, `plivo_service.py`)**
+   - Every completed or missed call saves an exact JSON report in `CallSession.report_json` (`date`, `distributor_name`, `city`, `call_status`, `order_received`, `order_items`, `callback_time`, `complaint`, `questions_to_answer`, `summary`) visible directly in the Calls modal with 1-click **Copy JSON**, and optionally pushed to `OWNER_REPORT_WEBHOOK_URL` if configured.
    - Live Plivo call transfer (`client.calls.transfer` → `<Dial>` manager phone) or automatic callback scheduling.
    - WhatsApp Business Cloud API (`v21.0`) and India DLT SMS (`MSG91 Flow v5` / Plivo SMS) with persistent delivery queue (`notification_deliveries`). Missing credentials stay cleanly in `pending` status.
 
 4. **Admin Console (`frontend/`)**
    - Built React + TypeScript dashboard served cleanly by FastAPI:
-     - Overview KPIs (Incoming Calls, Order Bookings, Wholesale Leads, Customer Complaints)
-     - Calls & Transcripts timeline (filtered by Order Bookings, Wholesale, Complaints, Product Inquiries)
-     - Orders, Wholesale Leads (`SDZ-10001+`), Complaints, Team Callbacks & Notification Queue
-     - Editable Product Catalogue & Approved Price List CRUD
-     - AI Executive Voice, Opening Greeting (`[COMPANY NAME]`), & Team Settings
-     - Telephony Setup & Plivo-Protocol Audio Diagnostic Console
+     - **Overview**: KPIs (Total Calls, Morning Outbound Calls, Order Bookings, Wholesale Leads, Complaints)
+     - **Distributors**: Manage distributor roster (name, mobile, city, area, preferred call time) and trigger 1-click single or batch morning Priya calls
+     - **Calls & Transcripts**: Live transcripts, 1-click Outgoing Call dialer (with distributor city), Call Outcome badges (`connected` / `no_answer` / `busy_callback` / `wrong_number`), and Post-Call Owner JSON Report viewer
+     - **Orders & Enquiries**: Multi-item CB orders (`order_items_json`), `"लिस्ट से बाहर"` tags, callback times, rate/scheme questions, wholesale leads (`SDZ-10001+`), complaints, and Notification Queue
+     - **Product Catalogue**: Approved CB/Carton Rate List (`₹/CB`, Tax Included, w.e.f. 10-10-2026) with live editing
+     - **AI & Store Settings** and **Telephony & Audio Diagnostics**
 
 ---
 

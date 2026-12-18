@@ -95,6 +95,12 @@ class CallSession(Base):
     outbound_context: Mapped[str] = mapped_column(Text, default="")
     outbound_opening_line: Mapped[str] = mapped_column(Text, default="")
     plivo_request_uuid: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    distributor_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    distributor_city: Mapped[str] = mapped_column(String(120), default="")
+    call_outcome_status: Mapped[str] = mapped_column(String(32), default="")
+    callback_time: Mapped[str] = mapped_column(String(120), default="")
+    questions_to_answer: Mapped[str] = mapped_column(Text, default="")
+    report_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     related_enquiry_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     related_callback_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(32), index=True, default="ringing")
@@ -179,6 +185,9 @@ class CustomerEnquiry(Base):
     estimated_total_inr: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     complaint_details: Mapped[str] = mapped_column(Text, default="")
     order_reference: Mapped[str] = mapped_column(String(80), default="")
+    order_items_json: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    questions_to_answer: Mapped[str] = mapped_column(Text, default="")
+    callback_time: Mapped[str] = mapped_column(String(120), default="")
     project_application: Mapped[str] = mapped_column(String(200), default="")
     delivery_location: Mapped[str] = mapped_column(String(200), default="")
     additional_instructions: Mapped[str] = mapped_column(Text, default="")
@@ -259,6 +268,25 @@ class WebhookEvent(Base):
     call_uuid: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     processed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Distributor(Base):
+    __tablename__ = "distributors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    phone_number: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    city: Mapped[str] = mapped_column(String(120), default="")
+    area: Mapped[str] = mapped_column(String(160), default="")
+    preferred_call_time: Mapped[str] = mapped_column(String(64), default="09:30 AM")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    last_called_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_call_status: Mapped[str] = mapped_column(String(48), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
 
 
 class AdminUser(Base):

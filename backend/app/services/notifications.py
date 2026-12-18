@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings, resolve_store_name
 from app.core.redis_client import state_store
-from app.db.models import CallbackRequest, CustomerEnquiry, NotificationDelivery, StoreSetting
+from app.db.models import CallbackRequest, CallSession, CustomerEnquiry, NotificationDelivery, StoreSetting
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +65,25 @@ def format_owner_enquiry_message(
         lines.append(f"Business / Shop Name: {enquiry.business_name}")
     if getattr(enquiry, "order_purpose", ""):
         lines.append(f"Order Purpose: {enquiry.order_purpose.title()}")
-    if enquiry.product_interested:
+    if getattr(enquiry, "order_items_json", None):
+        lines.append("Order Items:")
+        for item in enquiry.order_items_json or []:
+            prod = item.get("product") or ""
+            qty = item.get("quantity") or ""
+            unit = item.get("unit") or "CB"
+            deliv = item.get("delivery_by") or ""
+            note = item.get("notes") or ""
+            extra_parts = [p for p in [f"Delivery: {deliv}" if deliv else "", note] if p]
+            extra_txt = f" ({'; '.join(extra_parts)})" if extra_parts else ""
+            lines.append(f"  - {prod}: {qty} {unit}{extra_txt}")
+    elif enquiry.product_interested:
         lines.append(f"Product(s): {enquiry.product_interested}")
-    if qty_display:
+    if qty_display and not getattr(enquiry, "order_items_json", None):
         lines.append(f"Quantity: {qty_display}")
+    if getattr(enquiry, "callback_time", ""):
+        lines.append(f"Callback Time: {enquiry.callback_time}")
+    if getattr(enquiry, "questions_to_answer", ""):
+        lines.append(f"Questions to Confirm: {enquiry.questions_to_answer}")
     if getattr(enquiry, "estimated_total_inr", None) is not None:
         lines.append(
             f"Approved Catalog Est. Total: ₹{int(round(float(enquiry.estimated_total_inr))):,}"
@@ -519,6 +534,89 @@ async def enqueue_and_dispatch_customer_whatsapp(
     await db.commit()
     await db.refresh(enquiry)
     return updated, sent_ok, updated.last_error or ""
+
+
+async def dispatch_owner_call_report_json(
+    db: AsyncSession,
+    session: CallSession,
+    report_json: dict[str, Any],
+    already_notified_during_call: bool = False,
+) -> list[NotificationDelivery]:
+    """
+    Send the exact post-call JSON report to optional OWNER_REPORT_WEBHOOK_URL and
+    enqueue/dispatch owner WhatsApp & SMS summary if no enquiry alert was already sent
+    for this distributor call (e.g. no_answer, busy_callback, no_order_today).
+    """
+    settings = get_settings()
+    if settings.owner_report_webhook_url.strip():
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await client.post(
+                    settings.owner_report_webhook_url.strip(),
+                    json=report_json,
+                )
+        except Exception as exc:
+            logger.warning("Owner report webhook POST failed: %s", exc)
+
+    if session.direction != "outbound" and already_notified_during_call:
+        return []
+    if already_notified_during_call:
+        return []
+
+    store_setting = await db.get(StoreSetting, 1)
+    store_name = resolve_store_name(
+        store_setting.store_name if store_setting else None, settings.store_name
+    )
+    owner_phone_raw = (
+        (store_setting.owner_phone if store_setting and store_setting.owner_phone else "")
+        or settings.owner_phone_number
+        or (store_setting.manager_phone if store_setting and store_setting.manager_phone else "")
+        or settings.manager_phone_number
+    )
+    recipient = normalize_indian_phone(owner_phone_raw, with_plus=True)
+
+    import json as _json
+
+    msg = (
+        f"{store_name.upper()} — CALL REPORT ({report_json.get('call_status', '')})\n"
+        f"{_json.dumps(report_json, ensure_ascii=False, indent=2)}"
+    )
+    whatsapp_enabled = store_setting.whatsapp_enabled if store_setting else True
+    sms_enabled = store_setting.sms_enabled if store_setting else True
+    deliveries: list[NotificationDelivery] = []
+
+    if whatsapp_enabled:
+        wa = NotificationDelivery(
+            channel="whatsapp",
+            provider="meta_cloud_api",
+            recipient_type="owner",
+            recipient=recipient,
+            message_body=msg,
+            payload=build_whatsapp_payload(recipient, msg, template_name=settings.whatsapp_template_name),
+            status="pending",
+        )
+        db.add(wa)
+        deliveries.append(wa)
+
+    if sms_enabled:
+        sms_provider = "plivo_sms" if settings.sms_provider.lower() == "plivo" else "msg91_dlt"
+        sms = NotificationDelivery(
+            channel="sms",
+            provider=sms_provider,
+            recipient_type="owner",
+            recipient=recipient,
+            message_body=msg[:450],
+            payload={"dst": recipient, "text": msg[:450]},
+            status="pending",
+        )
+        db.add(sms)
+        deliveries.append(sms)
+
+    await db.commit()
+    for d in deliveries:
+        await db.refresh(d)
+        await attempt_delivery(db, d)
+    return deliveries
 
 
 async def process_retry_queue(db: AsyncSession) -> int:

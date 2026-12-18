@@ -8,10 +8,12 @@ import {
   PhoneCall,
   Radio,
   Settings,
+  Users,
 } from "lucide-react";
 import { apiRequest, clearToken, getToken, wsUrl } from "./api/client";
 import { CallsPage } from "./pages/CallsPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
+import { DistributorsPage } from "./pages/DistributorsPage";
 import { EnquiriesPage } from "./pages/EnquiriesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -22,6 +24,8 @@ import type { SystemStatus } from "./types";
 export interface OutboundCallDraft {
   to_number: string;
   customer_name: string;
+  distributor_city?: string;
+  distributor_id?: number | null;
   call_purpose: string;
   context_note: string;
   opening_line?: string;
@@ -29,7 +33,7 @@ export interface OutboundCallDraft {
   related_callback_id?: number | null;
 }
 
-type TabKey = "overview" | "calls" | "enquiries" | "products" | "settings" | "diagnostics";
+type TabKey = "overview" | "distributors" | "calls" | "enquiries" | "products" | "settings" | "diagnostics";
 
 export const App: React.FC = () => {
   const [authedUser, setAuthedUser] = useState<string | null>(null);
@@ -106,9 +110,10 @@ export const App: React.FC = () => {
 
   const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     { key: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
-    { key: "calls", label: "Calls & Transcripts", icon: <PhoneCall size={17} /> },
-    { key: "enquiries", label: "Orders & Complaints", icon: <Bell size={17} /> },
-    { key: "products", label: "Product Catalogue", icon: <Package size={17} /> },
+    { key: "distributors", label: "Distributors (Priya)", icon: <Users size={17} /> },
+    { key: "calls", label: "Calls & JSON Reports", icon: <PhoneCall size={17} /> },
+    { key: "enquiries", label: "CB Orders & Complaints", icon: <Bell size={17} /> },
+    { key: "products", label: "CB Rate List", icon: <Package size={17} /> },
     { key: "settings", label: "AI & Company Settings", icon: <Settings size={17} /> },
     { key: "diagnostics", label: "Telephony & Audio", icon: <Radio size={17} /> },
   ];
@@ -122,7 +127,7 @@ export const App: React.FC = () => {
             <div className="font-display" style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.2, color: "white" }}>
               SDZ Foods Products
             </div>
-            <div style={{ fontSize: 11.5, color: "#94a3b8" }}>Order & Customer Care Executive</div>
+            <div style={{ fontSize: 11.5, color: "#94a3b8" }}>Priya AI Distributor Care</div>
           </div>
         </div>
 
@@ -174,7 +179,7 @@ export const App: React.FC = () => {
           </div>
 
           <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-            SDZ Foods Products AI Executive (Hindi · Hinglish · English)
+            Priya AI Executive · SDZ Foods Products (Hindi · Hinglish · English)
           </div>
         </header>
 
@@ -193,10 +198,17 @@ export const App: React.FC = () => {
                 openOutboundDialer({
                   to_number: "",
                   customer_name: "",
-                  call_purpose: "order_confirmation",
+                  distributor_city: "",
+                  call_purpose: "morning_order_call",
                   context_note: "",
                 })
               }
+            />
+          )}
+          {tab === "distributors" && (
+            <DistributorsPage
+              status={status}
+              onOpenCallTab={() => setTab("calls")}
             />
           )}
           {tab === "calls" && (

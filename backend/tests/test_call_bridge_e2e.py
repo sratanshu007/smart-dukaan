@@ -58,20 +58,21 @@ class FakeOrderGeminiRunner:
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
             "Namaste! SDZ Foods Products mein aapka swagat hai. "
-            "Main aapki customer care executive hoon. Batayein, main aapki kya sahayata kar sakti hoon?"
+            "Main Priya bol rahi hoon, company ki customer care executive. "
+            "Bataiye, aaj ka CB order note karoon ya kisi product ki jaankari chahiye?"
         )
         await self.callbacks.on_audio_24k(b"\x10\x02" * 1440)
         await self.callbacks.on_turn_complete()
 
         await asyncio.sleep(0.05)
-        await self.callbacks.on_input_transcript("Mujhe 2 box Chocolate Truffle Cake 500g order karna hai.")
+        await self.callbacks.on_input_transcript("Mujhe 2 CB Milk Rusk 300gm order karna hai kal ke liye.")
 
-        found = await execute_gemini_tool("search_products", {"query": "Chocolate Truffle"}, self.tool_ctx)
-        await self.callbacks.on_tool_event("search_products", {"query": "Chocolate Truffle"}, found)
+        found = await execute_gemini_tool("search_products", {"query": "Milk Rusk 300gm"}, self.tool_ctx)
+        await self.callbacks.on_tool_event("search_products", {"query": "Milk Rusk 300gm"}, found)
 
         tot = await execute_gemini_tool(
             "calculate_order_total",
-            {"items": [{"product_name_or_sku": "SDZ-CAK-001", "quantity": 2}]},
+            {"items": [{"product_name_or_sku": "SDZ-DST-001", "quantity": 2, "unit": "CB"}]},
             self.tool_ctx,
         )
         await self.callbacks.on_tool_event("calculate_order_total", {"quantity": 2}, tot)
@@ -80,9 +81,11 @@ class FakeOrderGeminiRunner:
             "create_customer_order",
             {
                 "customer_name": "Neha Joshi",
-                "product_name": "SDZ-CAK-001",
+                "product_name": "SDZ-DST-001",
                 "quantity": 2,
-                "order_purpose": "personal",
+                "unit": "CB",
+                "delivery_by": "Kal shaam",
+                "order_purpose": "wholesale",
                 "delivery_address": "18/4 Gomti Nagar",
                 "city": "Lucknow",
                 "state": "Uttar Pradesh",
@@ -239,7 +242,7 @@ def test_full_plivo_stream_websocket_order_call_e2e(monkeypatch) -> None:
                     assert order.enquiry_code.startswith("SDZ-")
                     assert order.lead_category == "order"
                     assert order.delivery_city == "Lucknow"
-                    assert float(order.estimated_total_inr) == 990.0
+                    assert float(order.estimated_total_inr) == 1550.0
 
                     notifs = list(
                         (
@@ -334,43 +337,45 @@ def test_complaint_call_logs_urgent_callback_e2e(monkeypatch) -> None:
 
 
 class FakeOutboundCustomGeminiRunner(FakeOrderGeminiRunner):
-    """Simulates an outgoing call checking custom bakery item (not in catalog) and noting it."""
+    """Simulates a Priya daily morning distributor outgoing call logging catalog + out-of-list demand."""
 
     async def _simulate_call(self) -> None:
         assert self.is_outbound is True
-        assert "OUTGOING CALL MODE" in self.system_instruction
+        assert "Outbound Call Mode" in self.system_instruction
+        assert "Kanpur" in self.system_instruction
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Namaste Kunal Ji! Main SDZ Foods Products se aapki customer care executive bol rahi hoon."
+            "गुड मॉर्निंग Kunal Kapoor जी! मैं प्रिया बोल रही हूँ SDZ Foods Products से। आपका दिन शुभ हो! आज के लिए कोई ऑर्डर है क्या?"
         )
         await self.callbacks.on_audio_24k(b"\x10\x02" * 960)
         await self.callbacks.on_turn_complete()
 
         await self.callbacks.on_input_transcript(
-            "Haan, mujhe 3 kilo eggless mango rasmalai cake chahiye kal shaam 5 baje ke liye."
+            "Haan Priya ji, mujhe Milk Rusk 300gm ke 5 CB aur 3 CB Special Kesar Elaichi Toast kal ke liye bhejwa do."
         )
-        noted = await execute_gemini_tool(
-            "note_customer_request",
+        order = await execute_gemini_tool(
+            "create_customer_order",
             {
                 "customer_name": "Kunal Kapoor",
-                "requested_item": "3 kg Eggless Mango Rasmalai Cake",
-                "quantity_text": "3 kg",
-                "request_summary": "Wants custom 3 kg eggless mango rasmalai cake tomorrow 5 PM",
-                "preferred_date_or_time": "Tomorrow 5 PM",
-                "request_type": "custom_order",
+                "city": "Kanpur",
+                "order_items": [
+                    {"product": "Milk Rusk 300gm", "quantity": 5, "unit": "CB", "delivery_by": "Tomorrow"},
+                    {"product": "Special Kesar Elaichi Toast", "quantity": 3, "unit": "CB", "delivery_by": "Tomorrow"},
+                ],
+                "customer_confirmed": True,
             },
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event("note_customer_request", {"customer_name": "Kunal Kapoor"}, noted)
+        await self.callbacks.on_tool_event("create_customer_order", {"customer_name": "Kunal Kapoor"}, order)
         await self.callbacks.on_output_transcript(
-            "Ji, maine aapki custom cake request note kar li hai. Hamari bakery team aapse jald contact karegi."
+            "Ji, maine aapki order details note kar li hain. Special Kesar Elaichi Toast list se bahar hai, team aapko rate confirm karegi."
         )
         end_res = await execute_gemini_tool(
             "end_call",
-            {"call_classification": "custom_request", "reason": "Custom unlisted cake noted on outbound call"},
+            {"call_classification": "order", "reason": "Morning distributor CB order collected"},
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event("end_call", {"call_classification": "custom_request"}, end_res)
+        await self.callbacks.on_tool_event("end_call", {"call_classification": "order"}, end_res)
         await self.callbacks.on_turn_complete()
 
 
@@ -412,8 +417,9 @@ def test_outbound_call_notes_unlisted_custom_request_e2e(monkeypatch) -> None:
                 json={
                     "to_number": "9811199988",
                     "customer_name": "Kunal Kapoor",
-                    "call_purpose": "custom_bakery_update",
-                    "context_note": "Follow up on custom bakery celebration order",
+                    "distributor_city": "Kanpur",
+                    "call_purpose": "morning_order_call",
+                    "context_note": "Daily morning distributor order call",
                 },
             )
             assert created.status_code == 200
@@ -478,15 +484,35 @@ def test_outbound_call_notes_unlisted_custom_request_e2e(monkeypatch) -> None:
                     assert sess is not None
                     assert sess.direction == "outbound"
                     assert sess.customer_phone == "+919811199988"
-                    assert sess.call_classification == "custom_request"
+                    assert sess.distributor_city == "Kanpur"
+                    assert sess.report_json is not None
+                    rep = sess.report_json
+                    assert set(rep.keys()) == {
+                        "date",
+                        "distributor_name",
+                        "city",
+                        "call_status",
+                        "order_received",
+                        "order_items",
+                        "callback_time",
+                        "complaint",
+                        "questions_to_answer",
+                        "summary",
+                    }
+                    assert rep["distributor_name"] == "Kunal Kapoor"
+                    assert rep["city"] == "Kanpur"
+                    assert rep["call_status"] == "connected"
+                    assert rep["order_received"] is True
+                    assert len(rep["order_items"]) == 2
+                    assert "लिस्ट से बाहर" in rep["order_items"][1]["notes"]
                     enq = (
                         await db.execute(
                             select(CustomerEnquiry).where(CustomerEnquiry.call_session_id == out_id)
                         )
                     ).scalar_one()
                     assert enq.phone_number == "+919811199988"
-                    assert enq.lead_category == "custom_request"
-                    assert "Mango Rasmalai Cake" in enq.product_interested
+                    assert enq.lead_category == "order"
+                    assert "Milk Rusk 300gm" in enq.product_interested
 
             asyncio.run(_check_out_db())
 

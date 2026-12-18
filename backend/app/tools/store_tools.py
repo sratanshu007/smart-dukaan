@@ -10,11 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.redis_client import state_store
 from app.db.base import AsyncSessionLocal
-from app.db.models import CallbackRequest, CustomerEnquiry, StoreSetting
+from app.db.models import CallbackRequest, CallSession, CustomerEnquiry, StoreSetting
 from app.services.catalogue import (
     find_single_product,
     format_inr,
     get_store_info_dict,
+    is_milk_rusk_ambiguous,
     search_products_db,
     serialize_product,
 )
@@ -60,14 +61,14 @@ async def search_products(
     max_budget_inr: float | None = None,
     limit: int = 6,
 ) -> dict[str, Any]:
-    """Search the approved SDZ Foods Products Bakery catalogue including pack sizes and approved pricing."""
+    """Search the approved SDZ Foods Products CB/Carton distributor catalogue."""
     items = await search_products_db(
         db,
         query=query,
         category=category,
         max_budget_inr=max_budget_inr,
         in_stock_only=in_stock_only,
-        limit=min(max(limit, 1), 10),
+        limit=min(max(limit, 1), 12),
         include_pricing=True,
     )
     if not items:
@@ -76,38 +77,59 @@ async def search_products(
             "count": 0,
             "products": [],
             "message": (
-                "Not found in the standard bakery catalog. NEVER invent product details or prices, "
-                "and NEVER dismiss the customer's request. Say politely: "
-                "'Ji, yeh item ya customization hamari ready catalogue list mein abhi nahi hai, "
-                "par main aapki poori requirement note kar leti hoon taaki hamari bakery team "
-                "aapko availability aur exact price bata sake.' Then record everything via "
-                "`note_customer_request` or `create_customer_order`."
+                "Item not found in approved distributor price list. NEVER invent rates or schemes. "
+                "Say: 'मैं कन्फ़र्म करके आपको बताती हूँ।' And if the distributor wants to order or "
+                "enquire about this out-of-list item anyway, note it via `note_customer_request` or "
+                "`create_customer_order` marked 'लिस्ट से बाहर'."
             ),
         }
-    return {
+    res: dict[str, Any] = {
         "found": True,
         "count": len(items),
         "products": items,
     }
+    if is_milk_rusk_ambiguous(query):
+        res["needs_size_clarification"] = True
+        res["clarification_message"] = (
+            "Milk Rusk comes in TWO sizes: 300gm (₹775 per CB, 20 pkt) and 275gm (₹695 per CB, 20 pkt). "
+            "ALWAYS ask the distributor which size (300gm or 275gm) they want!"
+        )
+    return res
 
 
 async def get_product_details(db: AsyncSession, product_name_or_sku: str) -> dict[str, Any]:
-    """Get approved packaging, weights, shelf life, and approved price for a bakery product."""
+    """Get approved CB packet count, weight, and tax-inclusive CB rate."""
+    if is_milk_rusk_ambiguous(product_name_or_sku):
+        return {
+            "found": False,
+            "needs_size_clarification": True,
+            "message": (
+                "Milk Rusk comes in two sizes: 300gm (1 CB = 20 pkt, ₹775) and 275gm (1 CB = 20 pkt, ₹695). "
+                "Ask the distributor whether they want 300gm or 275gm."
+            ),
+        }
     product = await find_single_product(db, product_name_or_sku)
     if not product:
         return {
             "found": False,
             "message": (
-                f"'{product_name_or_sku}' is not in the standard bakery catalog. "
-                "Do not invent ingredients, pack weights, or prices — politely offer to note "
-                "the exact custom item/requirement via `note_customer_request` for team confirmation."
+                f"'{product_name_or_sku}' is not in the approved CB list. Do not invent rates or schemes — "
+                "say 'मैं कन्फ़र्म करके आपको बताती हूँ।' and note it via `note_customer_request` marked 'लिस्ट से बाहर'."
             ),
         }
     return {"found": True, "product": serialize_product(product, include_pricing=True)}
 
 
 async def check_stock(db: AsyncSession, product_name_or_sku: str) -> dict[str, Any]:
-    """Check approved catalog stock availability and pack weight for a bakery product."""
+    """Check approved catalog availability and CB rate for a product."""
+    if is_milk_rusk_ambiguous(product_name_or_sku):
+        return {
+            "found": True,
+            "needs_size_clarification": True,
+            "message": (
+                "Milk Rusk has two SKUs: 300gm (₹775/CB) and 275gm (₹695/CB). Confirm size first."
+            ),
+        }
     matches = await search_products_db(
         db, query=product_name_or_sku, limit=3, include_pricing=True
     )
@@ -116,8 +138,8 @@ async def check_stock(db: AsyncSession, product_name_or_sku: str) -> dict[str, A
             "found": False,
             "in_stock": False,
             "message": (
-                f"'{product_name_or_sku}' not found in standard bakery catalog. "
-                "Never invent availability — offer to note the request via `note_customer_request` so the bakery team verifies."
+                f"'{product_name_or_sku}' not found in approved list. "
+                "Say 'मैं कन्फ़र्म करके आपको बताती हूँ।' and note under questions_to_answer / 'लिस्ट से बाहर'."
             ),
         }
     top = matches[0]
@@ -139,8 +161,8 @@ async def calculate_order_total(
     items: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """
-    Step 6 of Order Booking: Calculate exact order total ONLY when every requested item
-    exists in the approved price list with a verified price > 0. Never guesses unpriced totals.
+    Calculate exact order total ONLY when every requested item exists in the approved CB price list
+    with verified rate > 0. Enforces Milk Rusk 300gm vs 275gm clarification and CB unit check.
     """
     if not items:
         return {
@@ -153,14 +175,29 @@ async def calculate_order_total(
 
     for raw in items:
         ident = str(raw.get("product_name_or_sku") or raw.get("product") or "").strip()
+        if is_milk_rusk_ambiguous(ident):
+            return {
+                "verified_total_available": False,
+                "needs_size_clarification": True,
+                "reason": "Milk Rusk comes in 300gm (₹775/CB) and 275gm (₹695/CB). Ask distributor for exact size first.",
+            }
         qty = max(1, int(raw.get("quantity") or 1))
+        unit = str(raw.get("unit") or "CB").strip()
         prod = await find_single_product(db, ident) if ident else None
         if prod is None or float(prod.final_price_inr) <= 0:
             return {
                 "verified_total_available": False,
                 "reason": (
-                    f"Approved price not verified in catalog for '{ident or 'unknown item'}'. "
-                    "Do NOT calculate or guess a total; inform the customer our team will confirm pricing."
+                    f"Approved rate not verified in list for '{ident or 'unknown item'}'. "
+                    "Do NOT calculate or guess a total; mark as 'लिस्ट से बाहर' and team will confirm."
+                ),
+            }
+        if unit.lower() not in {"cb", "carton", "cartons", "कार्टन", ""}:
+            return {
+                "verified_total_available": False,
+                "reason": (
+                    f"Approved prices are per CB/Carton, while unit given was '{unit}'. "
+                    "Prefer taking order in CB or record without guessing per-piece rate."
                 ),
             }
         unit_p = Decimal(str(prod.final_price_inr)).quantize(Decimal("0.01"))
@@ -172,6 +209,7 @@ async def calculate_order_total(
                 "name": prod.name,
                 "pack_size": prod.model,
                 "quantity": qty,
+                "unit": "CB",
                 "unit_price_inr": float(unit_p),
                 "unit_price_formatted": format_inr(unit_p),
                 "subtotal_inr": float(subtotal),
@@ -184,7 +222,7 @@ async def calculate_order_total(
         "items": line_items,
         "order_total_inr": float(running_total),
         "order_total_formatted": format_inr(running_total),
-        "note": "Calculated strictly from approved catalog prices; final availability & confirmation handled by team.",
+        "note": "Calculated strictly from approved CB rates (tax included, w.e.f 10-10-2026).",
     }
 
 
@@ -192,10 +230,13 @@ async def create_customer_order(
     db: AsyncSession,
     ctx: ToolRuntimeContext,
     customer_name: str,
-    product_name: str,
+    product_name: str = "",
     quantity: int = 1,
     quantity_text: str = "",
-    order_purpose: str = "personal",
+    unit: str = "CB",
+    delivery_by: str = "",
+    order_items: list[dict[str, Any]] | None = None,
+    order_purpose: str = "wholesale",
     phone_number: str = "",
     delivery_address: str = "",
     city: str = "",
@@ -206,25 +247,111 @@ async def create_customer_order(
     customer_confirmed: bool = True,
 ) -> dict[str, Any]:
     """
-    Section 4 Order Booking: Save customer order request after confirmation.
-    Computes verified total ONLY when catalog pricing exists. Never claims order is confirmed/dispatched.
+    Save single-item or multi-item distributor/customer CB order after confirmation.
+    Enforces Milk Rusk 300gm/275gm disambiguation and tags non-catalog items as 'लिस्ट से बाहर'.
     """
     effective_phone = _clean_phone(phone_number) or _clean_phone(ctx.caller_number) or phone_number.strip()
     purpose_clean = order_purpose.strip().lower()
     if purpose_clean not in {"personal", "retail", "wholesale", "business"}:
-        purpose_clean = "personal"
+        purpose_clean = "wholesale"
 
-    matched = await find_single_product(db, product_name) if product_name else None
-    qty_int = max(1, int(quantity or 1))
-    unit_price: Decimal | None = None
-    est_total: Decimal | None = None
-    if matched and float(matched.final_price_inr) > 0:
-        unit_price = Decimal(str(matched.final_price_inr)).quantize(Decimal("0.01"))
-        est_total = (unit_price * qty_int).quantize(Decimal("0.01"))
+    raw_items: list[dict[str, Any]] = []
+    if order_items:
+        for it in order_items:
+            p_raw = str(it.get("product") or it.get("product_name") or "").strip()
+            if not p_raw:
+                continue
+            raw_items.append(
+                {
+                    "product": p_raw,
+                    "quantity": it.get("quantity") or 1,
+                    "unit": str(it.get("unit") or unit or "CB").strip(),
+                    "delivery_by": str(it.get("delivery_by") or delivery_by or "").strip(),
+                    "notes": str(it.get("notes") or "").strip(),
+                }
+            )
+    elif product_name.strip():
+        raw_items.append(
+            {
+                "product": product_name.strip(),
+                "quantity": quantity_text.strip() or quantity or 1,
+                "unit": unit.strip() or "CB",
+                "delivery_by": delivery_by.strip(),
+                "notes": additional_notes.strip(),
+            }
+        )
+
+    if not raw_items:
+        return {
+            "saved": False,
+            "reason": "At least one product item is required.",
+        }
+
+    # Check Milk Rusk ambiguity rule across all line items before recording
+    for it in raw_items:
+        if is_milk_rusk_ambiguous(it["product"]):
+            return {
+                "saved": False,
+                "needs_size_clarification": True,
+                "message": (
+                    "Milk Rusk do size mein aata hai: 300gm (₹775/CB) aur 275gm (₹695/CB). "
+                    "Pehle distributor se exact size poochhein phir order save karein."
+                ),
+            }
+
+    normalized_items: list[dict[str, Any]] = []
+    all_matched_cb = True
+    running_total = Decimal("0.00")
+    first_matched_id: int | None = None
+    first_unit_price: Decimal | None = None
+    total_qty_sum = 0
+    has_out_of_list = False
+
+    for it in raw_items:
+        p_str = it["product"]
+        matched = await find_single_product(db, p_str)
+        qty_raw = it["quantity"]
+        try:
+            qty_num = max(1, int(float(str(qty_raw).split()[0])))
+        except Exception:
+            qty_num = 1
+        total_qty_sum += qty_num
+        unit_str = str(it.get("unit") or "CB").strip() or "CB"
+        item_note = str(it.get("notes") or "").strip()
+
+        if matched is not None:
+            if first_matched_id is None:
+                first_matched_id = matched.id
+            rate = Decimal(str(matched.final_price_inr)).quantize(Decimal("0.01"))
+            if first_unit_price is None:
+                first_unit_price = rate
+            if unit_str.lower() in {"cb", "carton", "cartons", "कार्टन"} and float(rate) > 0:
+                running_total += rate * qty_num
+            else:
+                all_matched_cb = False
+        else:
+            all_matched_cb = False
+            has_out_of_list = True
+            if "लिस्ट से बाहर" not in item_note:
+                item_note = ("लिस्ट से बाहर" + (f" | {item_note}" if item_note else "")).strip()
+
+        normalized_items.append(
+            {
+                "product": matched.name if matched else p_str,
+                "quantity": str(qty_raw),
+                "unit": unit_str,
+                "delivery_by": str(it.get("delivery_by") or delivery_by or "").strip(),
+                "notes": item_note,
+            }
+        )
+
+    est_total: Decimal | None = running_total.quantize(Decimal("0.01")) if (all_matched_cb and running_total > 0) else None
+    item_desc_list = [f"{x['product']} ({x['quantity']} {x['unit']})" for x in normalized_items]
+    products_summary = ", ".join(item_desc_list)
 
     full_addr_parts = [p.strip() for p in [delivery_address, city, state, pincode] if p and p.strip()]
     location_str = ", ".join(full_addr_parts)
-    qty_desc = quantity_text.strip() or f"{qty_int} pack(s)"
+    qty_desc = quantity_text.strip() or ", ".join(f"{x['quantity']} {x['unit']}" for x in normalized_items)
 
     existing: CustomerEnquiry | None = None
     if ctx.call_session_id is not None:
@@ -239,10 +366,10 @@ async def create_customer_order(
         )
         existing = res.scalar_one_or_none()
 
-    total_note = f" | Verified Catalog Est.: {format_inr(est_total)}" if est_total else ""
+    total_note = f" | Verified CB Total (Incl. Tax): {format_inr(est_total)}" if est_total else ""
     summary = (
-        f"Order request by {customer_name.strip() or 'Customer'} ({purpose_clean}): "
-        f"{qty_desc} of {product_name.strip()}.{total_note}"
+        f"Order by {customer_name.strip() or 'Distributor'} ({city.strip() or 'City N/A'}): "
+        f"{products_summary}.{total_note}"
     )
 
     is_new = existing is None
@@ -253,25 +380,26 @@ async def create_customer_order(
             call_session_id=ctx.call_session_id,
             customer_name=customer_name.strip(),
             phone_number=effective_phone,
-            requirement_type=f"Order ({purpose_clean.title()})",
+            requirement_type="Distributor CB Order" if not has_out_of_list else "Distributor Order (Incl. Out-of-List)",
             order_purpose=purpose_clean,
-            business_name=business_name.strip(),
-            product_interested=matched.name if matched else product_name.strip(),
-            product_id=matched.id if matched else None,
+            business_name=business_name.strip() or customer_name.strip(),
+            product_interested=products_summary[:200],
+            product_id=first_matched_id,
             brand_preference="SDZ Foods Products",
-            quantity=qty_int,
-            quantity_text=qty_desc,
-            unit_price_inr=unit_price,
+            quantity=total_qty_sum,
+            quantity_text=qty_desc[:160],
+            unit_price_inr=first_unit_price if len(normalized_items) == 1 else None,
             estimated_total_inr=est_total,
             budget_inr=est_total,
+            order_items_json=normalized_items,
             delivery_location=delivery_address.strip() or location_str,
             delivery_city=city.strip(),
             delivery_state=state.strip(),
             delivery_pincode=pincode.strip(),
             additional_instructions=additional_notes.strip(),
-            requirement=f"{qty_desc} {product_name.strip()} -> {location_str}".strip(" ->"),
+            requirement=f"{products_summary} -> {delivery_by or location_str}".strip(" ->"),
             ai_summary=summary,
-            action_required="SDZ Foods team: verify availability & confirm order with customer",
+            action_required="SDZ Foods team: verify availability & confirm order with distributor",
             lead_category="order",
             callback_requested=True,
             customer_confirmed=bool(customer_confirmed),
@@ -286,31 +414,32 @@ async def create_customer_order(
         if effective_phone:
             order.phone_number = effective_phone
         order.order_purpose = purpose_clean
-        order.requirement_type = f"Order ({purpose_clean.title()})"
-        if business_name.strip():
-            order.business_name = business_name.strip()
-        if product_name.strip():
-            order.product_interested = matched.name if matched else product_name.strip()
-        if matched:
-            order.product_id = matched.id
-        order.quantity = qty_int
-        order.quantity_text = qty_desc
-        if unit_price is not None:
-            order.unit_price_inr = unit_price
+        order.product_interested = products_summary[:200]
+        if first_matched_id:
+            order.product_id = first_matched_id
+        order.quantity = total_qty_sum
+        order.quantity_text = qty_desc[:160]
+        order.order_items_json = normalized_items
+        if est_total is not None:
             order.estimated_total_inr = est_total
             order.budget_inr = est_total
-        if delivery_address.strip():
-            order.delivery_location = delivery_address.strip()
         if city.strip():
             order.delivery_city = city.strip()
-        if state.strip():
-            order.delivery_state = state.strip()
-        if pincode.strip():
-            order.delivery_pincode = pincode.strip()
+        if delivery_address.strip():
+            order.delivery_location = delivery_address.strip()
         if additional_notes.strip():
             order.additional_instructions = additional_notes.strip()
         order.ai_summary = summary
         order.customer_confirmed = bool(customer_confirmed or order.customer_confirmed)
+
+    if ctx.call_session_id is not None:
+        sess = await db.get(CallSession, ctx.call_session_id)
+        if sess is not None:
+            sess.call_outcome_status = "connected"
+            if city.strip() and not sess.distributor_city:
+                sess.distributor_city = city.strip()
+            if customer_name.strip() and not sess.customer_name:
+                sess.customer_name = customer_name.strip()
 
     await db.commit()
     await db.refresh(order)
@@ -333,11 +462,14 @@ async def create_customer_order(
         "saved": True,
         "order_request_id": order.enquiry_code,
         "enquiry_id": order.enquiry_code,
+        "order_items": normalized_items,
+        "contains_out_of_list_item": has_out_of_list,
         "verified_total_inr": float(est_total) if est_total else None,
         "verified_total_formatted": format_inr(est_total) if est_total else None,
         "order_status_note": (
             "Order request noted (`saved=true`). NOT yet confirmed/dispatched — "
-            "tell customer our team will contact them for availability and final confirmation."
+            "repeat order back cleanly if not already confirmed, then say: "
+            "'Ji, maine aapki order details note kar li hain. Hamari team order availability aur final confirmation ke liye aapse contact karegi.'"
         ),
         "notifications": [
             {"channel": d.channel, "status": d.status, "error": d.last_error}
@@ -569,16 +701,17 @@ async def note_customer_request(
     customer_name: str = "",
     requested_item: str = "",
     quantity_text: str = "",
+    unit: str = "CB",
     phone_number: str = "",
     preferred_date_or_time: str = "",
     delivery_city_or_address: str = "",
     customization_or_notes: str = "",
+    questions_to_answer: str = "",
     request_type: str = "unlisted_request",
 ) -> dict[str, Any]:
     """
-    Note ANY customer request, custom cake/bakery order, unlisted product inquiry, special
-    requirement, question, or feedback — EVEN IF the requested item is not in the catalog.
-    Never leaves a caller requirement unrecorded.
+    Note ANY out-of-catalog item ('लिस्ट से बाहर'), rate/scheme question, order change/cancel,
+    custom cake/rusk/biscuit requirement, or general request. Never leaves any caller demand unrecorded.
     """
     effective_phone = (
         _clean_phone(phone_number) or _clean_phone(ctx.caller_number) or phone_number.strip()
@@ -588,8 +721,14 @@ async def note_customer_request(
 
     req_type_norm = (request_type or "unlisted_request").strip().lower()
     if req_type_norm == "custom_order":
-        req_label = "Custom Bakery Order"
+        req_label = "Out-of-List Order (लिस्ट से बाहर)" if matched is None else "Distributor Custom Order"
         lead_cat = "custom_request" if matched is None else "order"
+    elif req_type_norm in {"order_change", "order_cancel"}:
+        req_label = "Order Modify / Cancel"
+        lead_cat = "custom_request"
+    elif req_type_norm == "rate_or_scheme_question":
+        req_label = "Rate / Scheme / Stock Question"
+        lead_cat = "custom_request"
     elif req_type_norm == "customization":
         req_label = "Custom Request / Modification"
         lead_cat = "custom_request"
@@ -600,37 +739,54 @@ async def note_customer_request(
         req_label = "General Customer Request"
         lead_cat = "custom_request"
     else:
-        req_label = "Custom / Unlisted Request"
+        req_label = "Out-of-List Request (लिस्ट से बाहर)" if matched is None else "Special Note"
         lead_cat = "custom_request"
 
     notes_parts = [p for p in [customization_or_notes.strip(), preferred_date_or_time.strip()] if p]
     if matched is None and item_clean:
-        notes_parts.append("Item not in standard bakery catalog — team to verify availability & quote")
+        notes_parts.insert(0, "लिस्ट से बाहर")
     notes_joined = " | ".join(notes_parts)
+
+    items_json = (
+        [
+            {
+                "product": matched.name if matched else item_clean,
+                "quantity": quantity_text.strip() or "1",
+                "unit": unit.strip() or "CB",
+                "delivery_by": preferred_date_or_time.strip(),
+                "notes": notes_joined,
+            }
+        ]
+        if item_clean
+        else []
+    )
 
     code = await _next_enquiry_code(db)
     summary = request_summary.strip() or f"{item_clean or 'Customer requirement'} {quantity_text.strip()}".strip()
     enquiry = CustomerEnquiry(
         enquiry_code=code,
         call_session_id=ctx.call_session_id,
-        customer_name=customer_name.strip() or "Customer",
+        customer_name=customer_name.strip() or "Distributor / Caller",
         phone_number=effective_phone,
         requirement_type=req_label,
-        order_purpose="personal",
-        product_interested=(matched.name if matched else item_clean) or "Custom Bakery / Customer Request",
+        order_purpose="wholesale",
+        product_interested=(matched.name if matched else item_clean) or "Out-of-List / Special Request",
         product_id=matched.id if matched else None,
-        brand_preference="SDZ Bakery / SDZ Foods Products",
+        brand_preference="SDZ Foods Products",
         quantity=1,
         quantity_text=quantity_text.strip(),
+        order_items_json=items_json,
         delivery_location=delivery_city_or_address.strip(),
+        delivery_city=delivery_city_or_address.strip(),
         customer_message=summary,
+        questions_to_answer=questions_to_answer.strip() or (summary if req_type_norm == "rate_or_scheme_question" else ""),
         additional_instructions=notes_joined,
         requirement=summary,
         ai_summary=(
-            f"Noted request from {customer_name.strip() or 'Customer'}: {summary}"
-            + (f" (Item: {item_clean}, Qty: {quantity_text.strip()})" if item_clean or quantity_text.strip() else "")
+            f"Noted request from {customer_name.strip() or 'Caller'}: {summary}"
+            + (f" ({'लिस्ट से बाहर: ' if matched is None else ''}{item_clean})" if item_clean else "")
         ),
-        action_required="Bakery team: review noted custom/unlisted request & confirm availability/price with customer",
+        action_required="SDZ Foods team: verify & respond to noted request / question",
         lead_category=lead_cat,
         callback_requested=True,
         customer_confirmed=True,
@@ -641,13 +797,23 @@ async def note_customer_request(
     await db.commit()
     await db.refresh(enquiry)
 
+    if ctx.call_session_id is not None:
+        sess = await db.get(CallSession, ctx.call_session_id)
+        if sess is not None:
+            sess.call_outcome_status = sess.call_outcome_status or "connected"
+            if questions_to_answer.strip():
+                existing_q = (sess.questions_to_answer or "").strip()
+                q_new = questions_to_answer.strip()
+                sess.questions_to_answer = f"{existing_q}; {q_new}".strip("; ") if existing_q else q_new
+            await db.commit()
+
     cb = CallbackRequest(
         enquiry_id=enquiry.id,
         call_session_id=ctx.call_session_id,
         customer_name=enquiry.customer_name,
         phone_number=effective_phone,
         reason=f"[{req_label}] {item_clean or summary}"[:300],
-        preferred_time=preferred_date_or_time.strip() or "Bakery team follow-up",
+        preferred_time=preferred_date_or_time.strip() or "SDZ team follow-up",
         priority="high",
         transfer_attempted=False,
         status="pending",
@@ -671,16 +837,116 @@ async def note_customer_request(
         "saved": True,
         "noted": True,
         "in_catalog": matched is not None,
+        "out_of_list_tag": None if matched is not None else "लिस्ट से बाहर",
         "enquiry_id": enquiry.enquiry_code,
         "callback_id": cb.id,
         "instruction": (
-            "Tell the customer warmly that we have noted every detail of their request and "
-            "the bakery team will check availability and exact pricing and contact them shortly."
+            "Tell the caller politely: 'मैंने यह नोट कर लिया है' or 'मैं कन्फ़र्म करके आपको बताती हूँ।' — never guess unverified prices."
         ),
         "notifications": [
             {"channel": d.channel, "status": d.status, "error": d.last_error}
             for d in deliveries
         ],
+    }
+
+
+async def record_distributor_call_outcome(
+    db: AsyncSession,
+    ctx: ToolRuntimeContext,
+    call_status: str,
+    order_received: bool = False,
+    callback_time: str = "",
+    questions_to_answer: str = "",
+    alternate_phone: str = "",
+    notes: str = "",
+    summary: str = "",
+) -> dict[str, Any]:
+    """
+    Record structured daily morning distributor call outcome:
+    connected (incl. no order today), no_answer (voicemail), busy_callback, or wrong_number.
+    """
+    status_norm = (call_status or "connected").strip().lower()
+    if status_norm not in {"connected", "no_answer", "busy_callback", "wrong_number"}:
+        status_norm = "connected"
+
+    effective_phone = _clean_phone(alternate_phone) or _clean_phone(ctx.caller_number) or ""
+    cust_name = "Distributor"
+
+    if ctx.call_session_id is not None:
+        sess = await db.get(CallSession, ctx.call_session_id)
+        if sess is not None:
+            sess.call_outcome_status = status_norm
+            if callback_time.strip():
+                sess.callback_time = callback_time.strip()
+            if questions_to_answer.strip():
+                existing_q = (sess.questions_to_answer or "").strip()
+                q_new = questions_to_answer.strip()
+                sess.questions_to_answer = f"{existing_q}; {q_new}".strip("; ") if existing_q else q_new
+            if summary.strip():
+                sess.ai_summary = summary.strip()
+            if sess.customer_name:
+                cust_name = sess.customer_name
+            await db.commit()
+
+    created_code = None
+    needs_followup_record = bool(
+        callback_time.strip()
+        or questions_to_answer.strip()
+        or status_norm in {"busy_callback", "wrong_number"}
+    )
+    if needs_followup_record:
+        code = await _next_enquiry_code(db)
+        created_code = code
+        req_type = (
+            "Busy Callback"
+            if status_norm == "busy_callback"
+            else ("Wrong Number / Alternate Contact" if status_norm == "wrong_number" else "Rate / Scheme Question")
+        )
+        enq = CustomerEnquiry(
+            enquiry_code=code,
+            call_session_id=ctx.call_session_id,
+            customer_name=cust_name,
+            phone_number=_clean_phone(ctx.caller_number) or effective_phone,
+            alternate_phone=_clean_phone(alternate_phone),
+            requirement_type=req_type,
+            product_interested="Daily Distributor Call Outcome",
+            questions_to_answer=questions_to_answer.strip(),
+            callback_time=callback_time.strip(),
+            additional_instructions=notes.strip(),
+            requirement=summary.strip() or f"{req_type}: {callback_time or questions_to_answer or notes}".strip(),
+            ai_summary=summary.strip() or f"Call outcome {status_norm}",
+            action_required=f"Priya follow-up: {callback_time or questions_to_answer or status_norm}",
+            lead_category="inquiry",
+            callback_requested=True,
+            customer_confirmed=True,
+            follow_up_required=True,
+            status="callback_pending",
+        )
+        db.add(enq)
+        await db.commit()
+        await db.refresh(enq)
+
+        cb = CallbackRequest(
+            enquiry_id=enq.id,
+            call_session_id=ctx.call_session_id,
+            customer_name=cust_name,
+            phone_number=enq.phone_number,
+            reason=summary.strip() or f"{req_type}: {questions_to_answer or notes}".strip(),
+            preferred_time=callback_time.strip() or "ASAP",
+            priority="high" if status_norm == "busy_callback" or questions_to_answer.strip() else "normal",
+            status="pending",
+        )
+        db.add(cb)
+        await db.commit()
+        await enqueue_and_dispatch_owner_notifications(db, enq, callback=cb)
+
+    return {
+        "saved": True,
+        "call_status": status_norm,
+        "order_received": bool(order_received),
+        "callback_time": callback_time.strip(),
+        "questions_to_answer": questions_to_answer.strip(),
+        "enquiry_id": created_code,
     }
 
 
@@ -779,19 +1045,19 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="search_products",
-            description="Search the approved bakery & food product catalog for cakes, pastries, cookies, breads, rusks, puffs, hampers, pack weights, and approved pricing.",
+            description="Search the approved SDZ Foods Products distributor catalog (Milk Rusk 300gm/275gm, Mawa Rusk, 70gm Rusk, Gattu Rusk, Dry Fruits Rusk, Custom Rusk, Suji Rusk, Biscuits & Nan Khatai, Dry Fruits Biscuits, Jeera Khari).",
             parameters={
                 "type": "OBJECT",
                 "properties": {
-                    "query": {"type": "STRING", "description": "Product name or keyword e.g. 'chocolate truffle cake', 'butter jeera cookies', 'brown bread', 'elaichi rusk', 'aloo patties', 'plum cake'"},
-                    "category": {"type": "STRING", "description": "Optional bakery category"},
+                    "query": {"type": "STRING", "description": "Product name e.g. 'Milk Rusk 300gm', 'Mawa Rusk', 'Suji Rusk', 'Jeera Khari', 'Dry Fruits Biscuits'"},
+                    "category": {"type": "STRING"},
                     "in_stock_only": {"type": "BOOLEAN"},
                 },
             },
         ),
         types.FunctionDeclaration(
             name="get_product_details",
-            description="Get approved pack weight, eggless/packaging specs, shelf life, and approved price for a bakery product.",
+            description="Get approved packet count per CB and tax-inclusive CB rate for a SKU. Note: Milk Rusk requires 300gm or 275gm.",
             parameters={
                 "type": "OBJECT",
                 "properties": {"product_name_or_sku": {"type": "STRING"}},
@@ -800,7 +1066,7 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="check_stock",
-            description="Check approved catalog stock status and approved selling price for a bakery product.",
+            description="Check approved CB catalog availability and rate.",
             parameters={
                 "type": "OBJECT",
                 "properties": {"product_name_or_sku": {"type": "STRING"}},
@@ -809,7 +1075,7 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="calculate_order_total",
-            description="Calculate the exact order total ONLY when approved catalog prices exist for all requested items.",
+            description="Calculate the exact CB order total ONLY when approved CB catalog rates exist for all items (and Milk Rusk size 300gm/275gm is specified).",
             parameters={
                 "type": "OBJECT",
                 "properties": {
@@ -820,6 +1086,7 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
                             "properties": {
                                 "product_name_or_sku": {"type": "STRING"},
                                 "quantity": {"type": "INTEGER"},
+                                "unit": {"type": "STRING", "description": "CB / carton"},
                             },
                             "required": ["product_name_or_sku", "quantity"],
                         },
@@ -830,25 +1097,42 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="create_customer_order",
-            description="Section 4 Order Booking: Save confirmed customer order request after collecting product, quantity, purpose (personal/retail/wholesale/business), full name, mobile number, address, city, state, PIN code.",
+            description="Save confirmed distributor/customer CB order (single or multi-item via order_items array). Milk Rusk size (300gm vs 275gm) MUST be confirmed first; out-of-list items are tagged 'लिस्ट से बाहर'.",
             parameters={
                 "type": "OBJECT",
                 "properties": {
                     "customer_name": {"type": "STRING"},
                     "phone_number": {"type": "STRING"},
+                    "city": {"type": "STRING", "description": "Distributor city / area"},
+                    "delivery_by": {"type": "STRING", "description": "When delivery is requested"},
+                    "order_items": {
+                        "type": "ARRAY",
+                        "description": "List of ordered products for multi-item distributor orders",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "product": {"type": "STRING"},
+                                "quantity": {"type": "STRING"},
+                                "unit": {"type": "STRING", "description": "CB / carton / piece / box / kg"},
+                                "delivery_by": {"type": "STRING"},
+                                "notes": {"type": "STRING"},
+                            },
+                            "required": ["product", "quantity"],
+                        },
+                    },
                     "product_name": {"type": "STRING"},
                     "quantity": {"type": "INTEGER"},
                     "quantity_text": {"type": "STRING"},
-                    "order_purpose": {"type": "STRING", "description": "personal, retail, wholesale, or business"},
+                    "unit": {"type": "STRING"},
+                    "order_purpose": {"type": "STRING", "description": "wholesale, retail, personal, or business"},
                     "business_name": {"type": "STRING"},
                     "delivery_address": {"type": "STRING"},
-                    "city": {"type": "STRING"},
                     "state": {"type": "STRING"},
                     "pincode": {"type": "STRING"},
                     "additional_notes": {"type": "STRING"},
                     "customer_confirmed": {"type": "BOOLEAN"},
                 },
-                "required": ["customer_name", "product_name", "quantity", "customer_confirmed"],
+                "required": ["customer_name", "customer_confirmed"],
             },
         ),
         types.FunctionDeclaration(
@@ -885,7 +1169,7 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="note_customer_request",
-            description="MANDATORY fallback & note-taker: Whenever the customer asks for ANY custom bakery item, custom flavour/weight cake, unlisted item NOT in the catalog, special request, delivery timing request, or general note — record everything cleanly instead of turning them away.",
+            description="Note ANY out-of-list item ('लिस्ट से बाहर'), custom item, order cancellation/modification, rate/scheme/stock question, or special note from the caller.",
             parameters={
                 "type": "OBJECT",
                 "properties": {
@@ -893,16 +1177,38 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
                     "phone_number": {"type": "STRING"},
                     "requested_item": {"type": "STRING"},
                     "quantity_text": {"type": "STRING"},
+                    "unit": {"type": "STRING"},
                     "request_summary": {"type": "STRING"},
                     "preferred_date_or_time": {"type": "STRING"},
                     "delivery_city_or_address": {"type": "STRING"},
                     "customization_or_notes": {"type": "STRING"},
+                    "questions_to_answer": {"type": "STRING"},
                     "request_type": {
                         "type": "STRING",
-                        "description": "unlisted_request, custom_order, customization, general_inquiry, or feedback",
+                        "description": "unlisted_request, custom_order, order_change, order_cancel, rate_or_scheme_question, general_inquiry, or feedback",
                     },
                 },
                 "required": ["request_summary"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="record_distributor_call_outcome",
+            description="Record call outcome for daily morning distributor calls: no order today (connected), busy_callback (with callback_time), wrong_number, no_answer (voicemail), or pending rate/scheme questions.",
+            parameters={
+                "type": "OBJECT",
+                "properties": {
+                    "call_status": {
+                        "type": "STRING",
+                        "description": "connected, no_answer, busy_callback, or wrong_number",
+                    },
+                    "order_received": {"type": "BOOLEAN"},
+                    "callback_time": {"type": "STRING"},
+                    "questions_to_answer": {"type": "STRING"},
+                    "alternate_phone": {"type": "STRING"},
+                    "notes": {"type": "STRING"},
+                    "summary": {"type": "STRING"},
+                },
+                "required": ["call_status"],
             },
         ),
         types.FunctionDeclaration(
@@ -995,7 +1301,10 @@ async def execute_gemini_tool(
                 product_name=str(params.get("product_name") or params.get("product_interested") or ""),
                 quantity=int(params.get("quantity") or 1),
                 quantity_text=str(params.get("quantity_text", "")),
-                order_purpose=str(params.get("order_purpose", "personal")),
+                unit=str(params.get("unit", "CB")),
+                delivery_by=str(params.get("delivery_by", "")),
+                order_items=params.get("order_items"),
+                order_purpose=str(params.get("order_purpose", "wholesale")),
                 phone_number=str(params.get("phone_number", "")),
                 delivery_address=str(params.get("delivery_address") or params.get("delivery_location") or ""),
                 city=str(params.get("city", "")),
@@ -1035,11 +1344,25 @@ async def execute_gemini_tool(
                 customer_name=str(params.get("customer_name", "")),
                 requested_item=str(params.get("requested_item", "")),
                 quantity_text=str(params.get("quantity_text", "")),
+                unit=str(params.get("unit", "CB")),
                 phone_number=str(params.get("phone_number", "")),
                 preferred_date_or_time=str(params.get("preferred_date_or_time", "")),
                 delivery_city_or_address=str(params.get("delivery_city_or_address", "")),
                 customization_or_notes=str(params.get("customization_or_notes", "")),
+                questions_to_answer=str(params.get("questions_to_answer", "")),
                 request_type=str(params.get("request_type", "unlisted_request")),
+            )
+        if name == "record_distributor_call_outcome":
+            return await record_distributor_call_outcome(
+                db,
+                ctx=ctx,
+                call_status=str(params.get("call_status", "connected")),
+                order_received=bool(params.get("order_received", False)),
+                callback_time=str(params.get("callback_time", "")),
+                questions_to_answer=str(params.get("questions_to_answer", "")),
+                alternate_phone=str(params.get("alternate_phone", "")),
+                notes=str(params.get("notes", "")),
+                summary=str(params.get("summary", "")),
             )
         if name == "request_manager_callback":
             return await request_manager_callback(

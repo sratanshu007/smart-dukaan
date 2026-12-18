@@ -10,11 +10,11 @@ ROOT_DIR = Path(__file__).resolve().parents[3]
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 DEFAULT_STORE_NAME = "SDZ Foods Products"
-DEFAULT_STORE_ADDRESS = "Available across India (Update office / factory address in Settings)"
+DEFAULT_STORE_ADDRESS = "Available across India (Update office / depot address in Settings)"
 DEFAULT_STORE_SUPPORT_EMAIL = ""
 DEFAULT_DELIVERY_AVAILABILITY = (
-    "Personal, retail, wholesale, and bulk party bakery orders accepted; "
-    "same-day / next-day delivery depends on your city, order quantity, and bakery schedule and is confirmed by our team."
+    "Orders accepted in CB / Cartons for distributors across territories; "
+    "dispatch & delivery timelines are confirmed by the SDZ Foods Products dispatch team."
 )
 
 _LEGACY_STORE_NAME_RE = re.compile(
@@ -159,6 +159,7 @@ class Settings(BaseSettings):
     msg91_dlt_template_id: str = Field(default="", alias="MSG91_DLT_TEMPLATE_ID")
     msg91_sender_id: str = Field(default="SMRTDU", alias="MSG91_SENDER_ID")
     plivo_sms_sender_id: str = Field(default="", alias="PLIVO_SMS_SENDER_ID")
+    owner_report_webhook_url: str = Field(default="", alias="OWNER_REPORT_WEBHOOK_URL")
 
     # Company Defaults (SDZ Foods Products)
     store_name: str = Field(default="SDZ Foods Products", alias="STORE_NAME")
@@ -167,7 +168,7 @@ class Settings(BaseSettings):
         alias="STORE_ADDRESS",
     )
     store_opening_hours: str = Field(
-        default="Monday to Saturday, 9:30 AM to 7:30 PM IST",
+        default="Monday to Saturday, 9:00 AM to 7:00 PM IST (Morning Distributor Calls)",
         alias="STORE_OPENING_HOURS",
     )
     store_support_email: str = Field(
@@ -177,9 +178,9 @@ class Settings(BaseSettings):
     store_whatsapp_number: str = Field(default="", alias="STORE_WHATSAPP_NUMBER")
     store_brands_dealt_in: str = Field(
         default=(
-            "Fresh Eggless & Cream Cakes, Pastries, Artisan Cookies & Biscuits, "
-            "Fresh Breads, Ladi Pav & Burger Buns, Elaichi Rusk & Butter Khari, "
-            "Veg Puffs, Patties, Muffins, Croissants & Custom Celebration Hampers"
+            "Milk Rusk (300gm & 275gm), Mawa Rusk 350gm, 70gm Rusk, Gattu Rusk 300gm, "
+            "Dry Fruits Rusk 400gm, Custom Rusk 300gm, Suji Rusk 350gm, "
+            "Biscuits & Nan Khatai 250gm, Dry Fruits Biscuits 250gm, Jeera (Khari) 180gm (CB/Carton Wholesale Supply)"
         ),
         alias="STORE_BRANDS_DEALT_IN",
     )
@@ -188,14 +189,13 @@ class Settings(BaseSettings):
         alias="STORE_DELIVERY_AVAILABILITY",
     )
     store_payment_options: str = Field(
-        default="UPI, Cash on Confirmation / Pickup, Bank Transfer, and GST Billing for bulk & corporate bakery orders.",
+        default="Tax-inclusive CB/Carton distributor rates effective 10-10-2026; credit, schemes, and payment terms are confirmed by the SDZ Foods Products team.",
         alias="STORE_PAYMENT_OPTIONS",
     )
     store_business_info: str = Field(
         default=(
-            "SDZ Foods Products supplies fresh bakery items, custom celebration cakes, cookies, "
-            "breads, rusks, savory puffs, and wholesale/corporate bakery packs with both incoming "
-            "and outgoing AI customer-care support."
+            "SDZ Foods Products supplies wholesale Rusks, Biscuits, Nan Khatai, and Jeera Khari in CB/Cartons "
+            "to distributors across India with Priya AI daily morning order calling and customer care."
         ),
         alias="STORE_BUSINESS_INFO",
     )
@@ -248,12 +248,13 @@ class Settings(BaseSettings):
                 "whatsapp automation",
                 "whole & ground spices",
                 "chakki fresh atta",
+                "fresh eggless & cream cakes",
             )
         ):
             return (
-                "Fresh Eggless & Cream Cakes, Pastries, Artisan Cookies & Biscuits, "
-                "Fresh Breads, Ladi Pav & Burger Buns, Elaichi Rusk & Butter Khari, "
-                "Veg Puffs, Patties, Muffins, Croissants & Custom Celebration Hampers"
+                "Milk Rusk (300gm & 275gm), Mawa Rusk 350gm, 70gm Rusk, Gattu Rusk 300gm, "
+                "Dry Fruits Rusk 400gm, Custom Rusk 300gm, Suji Rusk 350gm, "
+                "Biscuits & Nan Khatai 250gm, Dry Fruits Biscuits 250gm, Jeera (Khari) 180gm (CB/Carton Wholesale Supply)"
             )
         return text
 
@@ -270,6 +271,7 @@ class Settings(BaseSettings):
                 "android/ios mobile apps",
                 "workflow automations",
                 "personal, retail, wholesale, and business orders accepted across india",
+                "bulk party bakery orders accepted",
             )
         ):
             return DEFAULT_DELIVERY_AVAILABILITY
@@ -287,12 +289,12 @@ class Settings(BaseSettings):
                 "diffic digital",
                 "deific digital",
                 "quality packaged food products",
+                "custom celebration cakes",
             )
         ):
             return (
-                "SDZ Foods Products supplies fresh bakery items, custom celebration cakes, cookies, "
-                "breads, rusks, savory puffs, and wholesale/corporate bakery packs with both incoming "
-                "and outgoing AI customer-care support."
+                "SDZ Foods Products supplies wholesale Rusks, Biscuits, Nan Khatai, and Jeera Khari in CB/Cartons "
+                "to distributors across India with Priya AI daily morning order calling and customer care."
             )
         return text
 

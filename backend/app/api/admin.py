@@ -24,6 +24,7 @@ from app.db.models import (
     CallSession,
     CallTranscriptTurn,
     CustomerEnquiry,
+    Distributor,
     NotificationDelivery,
     Product,
     StoreSetting,
@@ -64,11 +65,11 @@ class ProductCreate(BaseModel):
     category: str = Field(min_length=2, max_length=80)
     price_inr: float = Field(default=0, ge=0)
     discount_percent: float = Field(default=0, ge=0, le=95)
-    discount_label: str = "Bakery Approved Price"
-    stock_quantity: int = Field(default=1, ge=0)
+    discount_label: str = "Tax Included · Approved CB Rate"
+    stock_quantity: int = Field(default=100, ge=0)
     specifications: dict[str, Any] = Field(default_factory=dict)
     description: str = ""
-    warranty: str = "Best within 48 hours / per label"
+    warranty: str = "Best Before per pack"
     highlights: list[str] = Field(default_factory=list)
 
 
@@ -128,13 +129,56 @@ class CallbackStatusUpdate(BaseModel):
 class OutboundCallCreate(BaseModel):
     to_number: str = Field(min_length=10, max_length=32)
     customer_name: str = ""
-    call_purpose: str = "order_confirmation"
+    distributor_city: str = ""
+    distributor_id: int | None = None
+    call_purpose: str = "morning_order_call"
     context_note: str = ""
     opening_line: str = ""
     related_enquiry_id: int | None = None
     related_callback_id: int | None = None
     ring_timeout: int = Field(default=45, ge=15, le=120)
-    max_duration_seconds: int = Field(default=900, ge=60, le=3600)
+    max_duration_seconds: int = Field(default=300, ge=60, le=3600)
+
+
+class DistributorCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    phone_number: str = Field(min_length=10, max_length=32)
+    city: str = ""
+    area: str = ""
+    preferred_call_time: str = "09:30 AM"
+    notes: str = ""
+
+
+class DistributorUpdate(BaseModel):
+    name: str | None = None
+    phone_number: str | None = None
+    city: str | None = None
+    area: str | None = None
+    preferred_call_time: str | None = None
+    notes: str | None = None
+    is_active: bool | None = None
+
+
+class DistributorBatchCallRequest(BaseModel):
+    distributor_ids: list[int] | None = None
+    delay_seconds: int = Field(default=2, ge=0, le=15)
+    context_note: str = ""
+
+
+def _ser_distributor(d: Distributor) -> dict[str, Any]:
+    return {
+        "id": d.id,
+        "name": d.name,
+        "phone_number": d.phone_number,
+        "city": d.city,
+        "area": d.area,
+        "preferred_call_time": d.preferred_call_time,
+        "notes": d.notes,
+        "is_active": d.is_active,
+        "last_called_at": d.last_called_at.isoformat() if d.last_called_at else None,
+        "last_call_status": d.last_call_status,
+        "created_at": d.created_at.isoformat() if d.created_at else None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -153,6 +197,12 @@ def _ser_call(c: CallSession) -> dict[str, Any]:
             or (c.called_number if c.direction == "outbound" else c.caller_number)
         ),
         "direction": c.direction,
+        "distributor_id": getattr(c, "distributor_id", None),
+        "distributor_city": getattr(c, "distributor_city", "") or "",
+        "call_outcome_status": getattr(c, "call_outcome_status", "") or "",
+        "callback_time": getattr(c, "callback_time", "") or "",
+        "questions_to_answer": getattr(c, "questions_to_answer", "") or "",
+        "report_json": getattr(c, "report_json", None),
         "outbound_purpose": getattr(c, "outbound_purpose", "") or "",
         "outbound_context": getattr(c, "outbound_context", "") or "",
         "outbound_opening_line": getattr(c, "outbound_opening_line", "") or "",
@@ -216,6 +266,9 @@ def _ser_enquiry(e: CustomerEnquiry) -> dict[str, Any]:
         "estimated_total_formatted": format_inr(e.estimated_total_inr) if e.estimated_total_inr is not None else None,
         "complaint_details": e.complaint_details,
         "order_reference": e.order_reference,
+        "order_items_json": getattr(e, "order_items_json", None) or [],
+        "questions_to_answer": getattr(e, "questions_to_answer", "") or "",
+        "callback_time": getattr(e, "callback_time", "") or "",
         "project_application": e.project_application,
         "delivery_location": e.delivery_location,
         "additional_instructions": e.additional_instructions,
@@ -529,18 +582,18 @@ async def list_calls(
     return {"calls": [_ser_call(c) for c in res.scalars().all()]}
 
 
-@router.post("/calls/outbound")
-async def start_outbound_call(
+async def _initiate_outbound_call_internal(
+    db: AsyncSession,
     body: OutboundCallCreate,
-    _: AdminUser = Depends(get_current_admin),
-    db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
+) -> tuple[bool, int, dict[str, Any]]:
+    """Shared outbound call launcher for single dialer, distributor button, and morning batches."""
     settings = get_settings()
     target_e164 = normalize_indian_phone(body.to_number, with_plus=True)
     if not target_e164:
-        raise HTTPException(
-            status_code=400,
-            detail="Please enter a valid 10-digit Indian mobile number or E.164 number (+91XXXXXXXXXX).",
+        return (
+            False,
+            400,
+            {"detail": "Please enter a valid 10-digit Indian mobile number or E.164 number (+91XXXXXXXXXX)."},
         )
 
     store = await db.get(StoreSetting, 1)
@@ -560,8 +613,10 @@ async def start_outbound_call(
         called_number=target_e164,
         customer_name=body.customer_name.strip(),
         customer_phone=target_e164,
+        distributor_id=body.distributor_id,
+        distributor_city=body.distributor_city.strip(),
         direction="outbound",
-        outbound_purpose=body.call_purpose.strip() or "order_confirmation",
+        outbound_purpose=body.call_purpose.strip() or "morning_order_call",
         outbound_context=body.context_note.strip(),
         outbound_opening_line=opening_line,
         related_enquiry_id=body.related_enquiry_id,
@@ -582,12 +637,13 @@ async def start_outbound_call(
     if not plivo_res.get("initiated"):
         err_msg = str(plivo_res.get("error") or "Plivo outbound call failed")
         sess.status = "failed"
+        sess.call_outcome_status = "no_answer"
         sess.error_message = err_msg
         sess.ended_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(sess)
         status_code = 400 if "required" in err_msg.lower() or "public_base_url" in err_msg.lower() else 502
-        raise HTTPException(status_code=status_code, detail=err_msg)
+        return False, status_code, {"detail": err_msg, "call": _ser_call(sess)}
 
     req_uuid = plivo_res.get("request_uuid")
     if req_uuid:
@@ -606,11 +662,190 @@ async def start_outbound_call(
             "direction": "outbound",
         },
     )
+    return (
+        True,
+        200,
+        {
+            "initiated": True,
+            "call": _ser_call(sess),
+            "plivo_request_uuid": req_uuid,
+            "opening_line_preview": opening_line,
+        },
+    )
+
+
+@router.post("/calls/outbound")
+async def start_outbound_call(
+    body: OutboundCallCreate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    ok, status_code, payload = await _initiate_outbound_call_internal(db, body)
+    if not ok:
+        raise HTTPException(status_code=status_code, detail=payload["detail"])
+    return payload
+
+
+@router.get("/distributors")
+async def list_distributors(
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    res = await db.execute(
+        select(Distributor).where(Distributor.is_active.is_(True)).order_by(Distributor.name.asc())
+    )
+    return {"distributors": [_ser_distributor(d) for d in res.scalars().all()]}
+
+
+@router.post("/distributors")
+async def create_distributor(
+    body: DistributorCreate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    norm_phone = normalize_indian_phone(body.phone_number, with_plus=True)
+    if not norm_phone:
+        raise HTTPException(status_code=400, detail="Valid Indian mobile number is required.")
+    existing = (
+        await db.execute(select(Distributor).where(Distributor.phone_number == norm_phone))
+    ).scalar_one_or_none()
+    if existing is not None:
+        if not existing.is_active:
+            existing.is_active = True
+            existing.name = body.name.strip()
+            existing.city = body.city.strip()
+            existing.area = body.area.strip()
+            existing.preferred_call_time = body.preferred_call_time.strip() or "09:30 AM"
+            existing.notes = body.notes.strip()
+            await db.commit()
+            await db.refresh(existing)
+            return {"distributor": _ser_distributor(existing)}
+        raise HTTPException(status_code=409, detail="Distributor with this phone number already exists.")
+    dist = Distributor(
+        name=body.name.strip(),
+        phone_number=norm_phone,
+        city=body.city.strip(),
+        area=body.area.strip(),
+        preferred_call_time=body.preferred_call_time.strip() or "09:30 AM",
+        notes=body.notes.strip(),
+        is_active=True,
+    )
+    db.add(dist)
+    await db.commit()
+    await db.refresh(dist)
+    return {"distributor": _ser_distributor(dist)}
+
+
+@router.patch("/distributors/{distributor_id}")
+async def update_distributor(
+    distributor_id: int,
+    body: DistributorUpdate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    dist = await db.get(Distributor, distributor_id)
+    if dist is None:
+        raise HTTPException(status_code=404, detail="Distributor not found")
+    data = body.model_dump(exclude_unset=True)
+    if "phone_number" in data and data["phone_number"] is not None:
+        norm = normalize_indian_phone(data["phone_number"], with_plus=True)
+        if not norm:
+            raise HTTPException(status_code=400, detail="Invalid phone number.")
+        dist.phone_number = norm
+        del data["phone_number"]
+    for k, v in data.items():
+        setattr(dist, k, v)
+    await db.commit()
+    await db.refresh(dist)
+    return {"distributor": _ser_distributor(dist)}
+
+
+@router.delete("/distributors/{distributor_id}")
+async def delete_distributor(
+    distributor_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    dist = await db.get(Distributor, distributor_id)
+    if dist is None:
+        raise HTTPException(status_code=404, detail="Distributor not found")
+    dist.is_active = False
+    await db.commit()
+    return {"deleted": True, "id": distributor_id}
+
+
+@router.post("/distributors/{distributor_id}/call")
+async def call_single_distributor(
+    distributor_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    dist = await db.get(Distributor, distributor_id)
+    if dist is None or not dist.is_active:
+        raise HTTPException(status_code=404, detail="Distributor not found")
+    city_label = ", ".join(p for p in [dist.city.strip(), dist.area.strip()] if p)
+    ok, status_code, payload = await _initiate_outbound_call_internal(
+        db,
+        OutboundCallCreate(
+            to_number=dist.phone_number,
+            customer_name=dist.name,
+            distributor_city=city_label,
+            distributor_id=dist.id,
+            call_purpose="morning_order_call",
+            context_note=dist.notes.strip() or "Daily morning distributor order collection call",
+        ),
+    )
+    if not ok:
+        raise HTTPException(status_code=status_code, detail=payload["detail"])
+    return payload
+
+
+@router.post("/distributors/call-batch")
+async def call_distributors_batch(
+    body: DistributorBatchCallRequest,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    stmt = select(Distributor).where(Distributor.is_active.is_(True)).order_by(Distributor.name.asc())
+    if body.distributor_ids:
+        stmt = stmt.where(Distributor.id.in_(body.distributor_ids))
+    distributors = list((await db.execute(stmt.limit(50))).scalars().all())
+    if not distributors:
+        raise HTTPException(status_code=400, detail="No active distributors found to call.")
+
+    results: list[dict[str, Any]] = []
+    for idx, dist in enumerate(distributors):
+        city_label = ", ".join(p for p in [dist.city.strip(), dist.area.strip()] if p)
+        ok, _, payload = await _initiate_outbound_call_internal(
+            db,
+            OutboundCallCreate(
+                to_number=dist.phone_number,
+                customer_name=dist.name,
+                distributor_city=city_label,
+                distributor_id=dist.id,
+                call_purpose="morning_order_call",
+                context_note=(body.context_note or dist.notes or "Daily morning order call").strip(),
+            ),
+        )
+        results.append(
+            {
+                "distributor_id": dist.id,
+                "distributor_name": dist.name,
+                "phone_number": dist.phone_number,
+                "initiated": ok,
+                "error": None if ok else payload.get("detail"),
+                "call_id": payload.get("call", {}).get("id") if ok else None,
+            }
+        )
+        if idx + 1 < len(distributors) and body.delay_seconds > 0:
+            await asyncio.sleep(body.delay_seconds)
+
+    initiated_count = sum(1 for r in results if r["initiated"])
     return {
-        "initiated": True,
-        "call": _ser_call(sess),
-        "plivo_request_uuid": req_uuid,
-        "opening_line_preview": opening_line,
+        "total_attempted": len(results),
+        "initiated_count": initiated_count,
+        "failed_count": len(results) - initiated_count,
+        "results": results,
     }
 
 
@@ -778,23 +1013,33 @@ async def send_test_notification(
     next_num = 10001 + int(max_res.scalar_one() or 0)
     enq = CustomerEnquiry(
         enquiry_code=f"SDZ-{next_num}",
-        customer_name="Rahul Sharma (Test Order)",
+        customer_name="Sharma Traders (Test Order)",
         phone_number="+919999999999",
         whatsapp_number="+919999999999",
-        requirement_type="Order (Personal)",
-        order_purpose="personal",
-        product_interested="SDZ Eggless Belgian Chocolate Truffle Cake 500g",
-        quantity=2,
-        quantity_text="2 boxes (500g each)",
-        unit_price_inr=Decimal("495.00"),
-        estimated_total_inr=Decimal("990.00"),
-        delivery_location="12/45 Civil Lines",
-        delivery_city="Lucknow",
+        requirement_type="Distributor CB Order",
+        order_purpose="wholesale",
+        business_name="Sharma Traders",
+        product_interested="Milk Rusk 300gm (10 CB)",
+        quantity=10,
+        quantity_text="10 CB",
+        unit_price_inr=Decimal("775.00"),
+        estimated_total_inr=Decimal("7750.00"),
+        order_items_json=[
+            {
+                "product": "Milk Rusk 300gm",
+                "quantity": "10",
+                "unit": "CB",
+                "delivery_by": "Kal subah",
+                "notes": "Incl. tax @ ₹775/CB",
+            }
+        ],
+        delivery_location="12/45 Transport Nagar",
+        delivery_city="Kanpur",
         delivery_state="Uttar Pradesh",
-        delivery_pincode="226001",
+        delivery_pincode="208012",
         lead_category="order",
-        requirement="2 boxes SDZ Chocolate Truffle Cake 500g -> Civil Lines, Lucknow",
-        ai_summary="Diagnostic test bakery order request triggered from SDZ Foods Products Admin Console.",
+        requirement="10 CB Milk Rusk 300gm -> Kanpur",
+        ai_summary="Diagnostic test distributor CB order triggered from SDZ Foods Products Console.",
         action_required="SDZ Foods team: verify availability & confirm order",
         callback_requested=True,
         customer_confirmed=True,

@@ -21,6 +21,7 @@ from app.db.models import (
     CustomerEnquiry,
     StoreSetting,
 )
+from app.services.catalogue import build_prompt_product_list_text
 from app.services.notifications import enqueue_and_dispatch_owner_notifications
 from app.services.plivo_service import hangup_live_call, transfer_live_call
 from app.services.summary_service import finalize_call_session
@@ -79,6 +80,8 @@ class PlivoGeminiCallBridge:
         self._turn_complete_event = asyncio.Event()
         self._closed = False
         self._last_silence_prompt_at = 0.0
+        self._call_started_monotonic = time.monotonic()
+        self._warned_two_min = False
         self._silence_task: asyncio.Task[None] | None = None
         self._ws_send_lock = asyncio.Lock()
 
@@ -89,9 +92,10 @@ class PlivoGeminiCallBridge:
             if not self._closed:
                 await self.ws.send_text(text)
 
-    async def _ensure_call_session(self) -> tuple[CallSession, StoreSetting | None]:
+    async def _ensure_call_session(self) -> tuple[CallSession, StoreSetting | None, str]:
         async with AsyncSessionLocal() as db:
             store = await db.get(StoreSetting, 1)
+            product_list_text = await build_prompt_product_list_text(db)
             session: CallSession | None = None
             if self.outbound_call_id is not None:
                 session = await db.get(CallSession, self.outbound_call_id)
@@ -166,7 +170,7 @@ class PlivoGeminiCallBridge:
                     "direction": session.direction,
                 },
             )
-            return session, store
+            return session, store, product_list_text
 
     async def _append_turn(
         self,
@@ -431,6 +435,18 @@ class PlivoGeminiCallBridge:
         try:
             while not self._closed:
                 await asyncio.sleep(3.0)
+                if (
+                    self.direction == "outbound"
+                    and not self._warned_two_min
+                    and not self._end_call_requested
+                    and (time.monotonic() - self._call_started_monotonic) >= 105.0
+                ):
+                    self._warned_two_min = True
+                    if self.gemini:
+                        await self.gemini.send_text_prompt(
+                            "2-MINUTE RULE REMINDER: Around 2 minutes have elapsed on this daily distributor call. "
+                            "Unless the distributor is actively dictating a large multi-item order, politely confirm details and close the call cleanly."
+                        )
                 if self.pacer.is_speaking or self._transfer_requested:
                     continue
                 silent_secs = self.vad.seconds_since_speech()
@@ -471,7 +487,7 @@ class PlivoGeminiCallBridge:
 
     async def run(self) -> None:
         await self.ws.accept()
-        session, store = await self._ensure_call_session()
+        session, store, product_list_text = await self._ensure_call_session()
 
         if not self.settings.gemini_api_key:
             logger.error("GEMINI_API_KEY missing during stream start for %s", self.call_uuid)
@@ -492,6 +508,8 @@ class PlivoGeminiCallBridge:
             outbound_purpose=session.outbound_purpose,
             outbound_context=session.outbound_context,
             outbound_opening_line=session.outbound_opening_line,
+            distributor_city=getattr(session, "distributor_city", ""),
+            product_list_text=product_list_text,
         )
         tool_ctx = ToolRuntimeContext(
             call_session_id=self.call_session_id,

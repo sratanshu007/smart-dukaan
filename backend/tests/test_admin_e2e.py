@@ -35,10 +35,39 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         # 5. Dashboard & Status
         dash = client.get("/api/admin/dashboard", headers=auth)
         assert dash.status_code == 200
-        assert dash.json()["metrics"]["total_products"] >= 20
+        assert dash.json()["metrics"]["total_products"] == 11
         assert "orders_count" in dash.json()["metrics"]
         assert "wholesale_leads_count" in dash.json()["metrics"]
         assert "complaints_count" in dash.json()["metrics"]
+
+        # 5b. Distributors CRUD & batch calling validation
+        dist_create = client.post(
+            "/api/admin/distributors",
+            headers=auth,
+            json={
+                "name": "Sharma Traders",
+                "phone_number": "9811122334",
+                "city": "Kanpur",
+                "area": "Transport Nagar",
+                "preferred_call_time": "09:00 AM",
+                "notes": "Regular Milk Rusk 300gm distributor",
+            },
+        )
+        assert dist_create.status_code == 200
+        did = dist_create.json()["distributor"]["id"]
+        assert dist_create.json()["distributor"]["phone_number"] == "+919811122334"
+
+        dist_list = client.get("/api/admin/distributors", headers=auth)
+        assert dist_list.status_code == 200
+        assert len(dist_list.json()["distributors"]) == 1
+
+        dist_upd = client.patch(
+            f"/api/admin/distributors/{did}",
+            headers=auth,
+            json={"city": "Lucknow"},
+        )
+        assert dist_upd.status_code == 200
+        assert dist_upd.json()["distributor"]["city"] == "Lucknow"
 
         st = client.get("/api/admin/status", headers=auth)
         assert st.status_code == 200
@@ -115,6 +144,18 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         )
         assert missing_out.status_code == 400
         assert "PLIVO" in missing_out.json()["detail"]
+        batch_missing = client.post(
+            "/api/admin/distributors/call-batch",
+            headers=auth,
+            json={"delay_seconds": 0},
+        )
+        assert batch_missing.status_code == 200
+        assert batch_missing.json()["total_attempted"] == 1
+        assert batch_missing.json()["failed_count"] == 1
+        assert "PLIVO" in (batch_missing.json()["results"][0]["error"] or "")
+
+        dist_del = client.delete(f"/api/admin/distributors/{did}", headers=auth)
+        assert dist_del.status_code == 200
         assert "outgoing_calls" in dash.json()["metrics"]
         assert "custom_requests_count" in dash.json()["metrics"]
 

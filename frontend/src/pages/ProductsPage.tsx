@@ -6,15 +6,15 @@ import type { Product } from "../types";
 const EMPTY_FORM = {
   sku: "",
   name: "",
-  brand: "SDZ Bakery",
-  model: "500g Bakery Cake Box (100% Eggless)",
-  category: "Cakes & Pastries",
-  price_inr: 450,
-  discount_percent: 10,
-  discount_label: "Bakery Approved Price",
-  stock_quantity: 40,
+  brand: "SDZ Foods Products",
+  model: "1 CB = 20 pkt",
+  category: "Milk & Premium Rusks",
+  price_inr: 775,
+  discount_percent: 0,
+  discount_label: "Tax Included · Effective 10-10-2026",
+  stock_quantity: 500,
   description: "",
-  warranty: "Best within 48 hours refrigerated",
+  warranty: "Best Before per pack",
   specs_json: "{}",
 };
 
@@ -136,9 +136,9 @@ export const ProductsPage: React.FC = () => {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Approved Bakery Product Catalogue ({products.length})</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Distributor CB Rate List ({products.length})</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Editable bakery cakes, cookies, breads, rusks, puffs & bulk packs used by AI on incoming & outgoing calls (custom requests outside catalogue are also automatically noted)
+            Rates in ₹ per CB / Carton (Tax Included, w.e.f. 10-10-2026) — Priya always confirms Milk Rusk 300gm vs 275gm before booking
           </p>
         </div>
 
@@ -152,17 +152,17 @@ export const ProductsPage: React.FC = () => {
           >
             <input
               className="input"
-              placeholder="Search truffle cake, cookies, bread, rusk..."
+              placeholder="Search Milk Rusk 300gm, Mawa Rusk, Jeera Khari..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ width: 250 }}
+              style={{ width: 280 }}
             />
             <button className="btn" type="submit">
               <Search size={15} />
             </button>
           </form>
           <button className="btn btn-primary" onClick={openCreate}>
-            <Plus size={15} /> Add Bakery Item
+            <Plus size={15} /> Add CB Product
           </button>
         </div>
       </div>
@@ -242,7 +242,7 @@ export const ProductsPage: React.FC = () => {
         <div className="modal-backdrop">
           <div className="modal-card card-pad">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <h3 style={{ margin: 0 }}>{editing ? `Edit ${editing.name}` : "Add New Bakery Product"}</h3>
+              <h3 style={{ margin: 0 }}>{editing ? `Edit ${editing.name}` : "Add New Distributor CB Product"}</h3>
               <button className="btn btn-sm" onClick={() => setModalOpen(false)}>
                 <X size={15} />
               </button>
@@ -256,7 +256,7 @@ export const ProductsPage: React.FC = () => {
                     className="input"
                     value={form.sku}
                     disabled={!!editing}
-                    placeholder="SDZ-CAK-009"
+                    placeholder="SDZ-DST-012"
                     onChange={(e) => setForm({ ...form, sku: e.target.value })}
                     required
                   />

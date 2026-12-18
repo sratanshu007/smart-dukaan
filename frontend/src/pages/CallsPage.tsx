@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Phone, PhoneOff, PhoneOutgoing, Search, Wrench, X } from "lucide-react";
+import { Copy, Phone, PhoneOff, PhoneOutgoing, Search, Wrench, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { OutboundCallDraft } from "../App";
 import type { CallSession, CustomerEnquiry, SystemStatus, TranscriptTurn } from "../types";
@@ -16,23 +16,23 @@ interface Props {
 const CALL_FILTERS: Array<{ key: string; label: string }> = [
   { key: "all", label: "All Calls" },
   { key: "active", label: "Active" },
-  { key: "order", label: "Order Bookings" },
-  { key: "custom_request", label: "Custom / Noted" },
+  { key: "order", label: "CB Orders" },
+  { key: "custom_request", label: "Out-of-List / Custom" },
   { key: "wholesale_lead", label: "Wholesale / Bulk" },
   { key: "complaint", label: "Complaints" },
-  { key: "inquiry", label: "Product Inquiries" },
+  { key: "inquiry", label: "Callbacks / Qs" },
   { key: "completed", label: "Completed" },
   { key: "missed", label: "Missed" },
   { key: "failed", label: "Failed" },
 ];
 
 const PURPOSE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "order_confirmation", label: "Order & Delivery Confirmation" },
-  { value: "callback_followup", label: "Requested Callback Follow-up" },
-  { value: "custom_bakery_update", label: "Custom Cake / Unlisted Item Update" },
-  { value: "wholesale_followup", label: "Wholesale / Bulk Order Follow-up" },
-  { value: "bakery_promotion", label: "Bakery Special / Festive Hamper Update" },
-  { value: "general_followup", label: "General Customer Follow-up" },
+  { value: "morning_order_call", label: "Daily Morning Distributor Order Call (Priya)" },
+  { value: "order_confirmation", label: "Order & Dispatch Confirmation" },
+  { value: "callback_followup", label: "Busy / Requested Callback Follow-up" },
+  { value: "custom_bakery_update", label: "Out-of-List / Custom Item Update" },
+  { value: "wholesale_followup", label: "Wholesale / New Territory Follow-up" },
+  { value: "general_followup", label: "General Distributor Follow-up" },
 ];
 
 export const CallsPage: React.FC<Props> = ({
@@ -55,7 +55,8 @@ export const CallsPage: React.FC<Props> = ({
   const [dialForm, setDialForm] = useState<OutboundCallDraft>({
     to_number: "",
     customer_name: "",
-    call_purpose: "order_confirmation",
+    distributor_city: "",
+    call_purpose: "morning_order_call",
     context_note: "",
     opening_line: "",
   });
@@ -86,7 +87,9 @@ export const CallsPage: React.FC<Props> = ({
       setDialForm({
         to_number: outboundDraft.to_number || "",
         customer_name: outboundDraft.customer_name || "",
-        call_purpose: outboundDraft.call_purpose || "order_confirmation",
+        distributor_city: outboundDraft.distributor_city || "",
+        distributor_id: outboundDraft.distributor_id ?? null,
+        call_purpose: outboundDraft.call_purpose || "morning_order_call",
         context_note: outboundDraft.context_note || "",
         opening_line: outboundDraft.opening_line || "",
         related_enquiry_id: outboundDraft.related_enquiry_id ?? null,
@@ -188,7 +191,8 @@ export const CallsPage: React.FC<Props> = ({
               setDialForm({
                 to_number: "",
                 customer_name: "",
-                call_purpose: "order_confirmation",
+                distributor_city: "",
+                call_purpose: "morning_order_call",
                 context_note: "",
                 opening_line: "",
               });
@@ -313,7 +317,9 @@ export const CallsPage: React.FC<Props> = ({
                     )}
                   </div>
                   <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
-                    UUID: <code>{detail.call.call_uuid}</code> · Language: {detail.call.detected_language} · Model: {detail.call.gemini_model_used}
+                    UUID: <code>{detail.call.call_uuid}</code> · Language: {detail.call.detected_language}
+                    {detail.call.distributor_city ? ` · City: ${detail.call.distributor_city}` : ""}
+                    {detail.call.call_outcome_status ? ` · Outcome: ${detail.call.call_outcome_status}` : ""}
                   </div>
                   {detail.call.outbound_context && (
                     <div style={{ fontSize: 12.5, color: "var(--brand-teal)", marginTop: 4 }}>
@@ -335,6 +341,71 @@ export const CallsPage: React.FC<Props> = ({
                   </div>
                 </div>
               </div>
+
+              {detail.call.report_json && (
+                <div
+                  style={{
+                    background: "#f0fdfa",
+                    border: "1px solid #99f6e4",
+                    borderRadius: 10,
+                    padding: 12,
+                    marginBottom: 16,
+                    fontSize: 13,
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: "#0f766e" }}>
+                      OWNER POST-CALL JSON REPORT ({detail.call.report_json.date})
+                    </span>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() =>
+                        navigator.clipboard
+                          .writeText(JSON.stringify(detail.call.report_json, null, 2))
+                          .catch(() => {})
+                      }
+                    >
+                      <Copy size={12} /> Copy JSON
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                    <span className={statusBadge(detail.call.report_json.call_status)}>
+                      call_status: {detail.call.report_json.call_status}
+                    </span>
+                    <span className={detail.call.report_json.order_received ? "badge badge-success" : "badge badge-muted"}>
+                      order_received: {detail.call.report_json.order_received ? "true" : "false"}
+                    </span>
+                    {detail.call.report_json.callback_time && (
+                      <span className="badge badge-warning">callback: {detail.call.report_json.callback_time}</span>
+                    )}
+                    {detail.call.report_json.complaint && (
+                      <span className="badge badge-danger">complaint: {detail.call.report_json.complaint}</span>
+                    )}
+                    {detail.call.report_json.questions_to_answer && (
+                      <span className="badge badge-warning">Q&amp;A: {detail.call.report_json.questions_to_answer}</span>
+                    )}
+                  </div>
+                  {detail.call.report_json.order_items.length > 0 && (
+                    <div style={{ marginBottom: 8, fontSize: 12.5 }}>
+                      {detail.call.report_json.order_items.map((it, idx) => (
+                        <div key={idx} style={{ padding: "2px 0" }}>
+                          <strong>{it.product}</strong> — {it.quantity} {it.unit}
+                          {it.delivery_by ? ` (Delivery: ${it.delivery_by})` : ""}
+                          {it.notes ? ` · ${it.notes}` : ""}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <details>
+                    <summary style={{ cursor: "pointer", fontSize: 12, fontWeight: 600 }}>
+                      View exact JSON payload
+                    </summary>
+                    <pre style={{ fontSize: 11.5, whiteSpace: "pre-wrap", margin: "6px 0 0" }}>
+                      {JSON.stringify(detail.call.report_json, null, 2)}
+                    </pre>
+                  </details>
+                </div>
+              )}
 
               {detail.call.ai_summary && (
                 <div
@@ -437,7 +508,7 @@ export const CallsPage: React.FC<Props> = ({
             <form onSubmit={placeOutboundCall} style={{ display: "grid", gap: 12 }}>
               <div className="split-grid">
                 <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Customer Mobile Number</label>
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Distributor / Customer Mobile Number</label>
                   <input
                     className="input"
                     placeholder="+9198XXXXXXXX or 10-digit"
@@ -447,14 +518,24 @@ export const CallsPage: React.FC<Props> = ({
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Customer Name</label>
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Distributor Name</label>
                   <input
                     className="input"
-                    placeholder="e.g. Ananya Verma"
+                    placeholder="e.g. Sharma Traders"
                     value={dialForm.customer_name}
                     onChange={(e) => setDialForm({ ...dialForm, customer_name: e.target.value })}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: 12.5, fontWeight: 600 }}>City / Area ({"{{distributor_city}}"})</label>
+                <input
+                  className="input"
+                  placeholder="e.g. Kanpur / Kidwai Nagar"
+                  value={dialForm.distributor_city || ""}
+                  onChange={(e) => setDialForm({ ...dialForm, distributor_city: e.target.value })}
+                />
               </div>
 
               <div>

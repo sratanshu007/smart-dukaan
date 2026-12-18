@@ -13,58 +13,26 @@ from app.core.config import (
 from app.db.models import Product, StoreSetting
 
 CATEGORY_SYNONYMS: dict[str, str] = {
-    "cake": "Cakes & Pastries",
-    "cakes": "Cakes & Pastries",
-    "pastry": "Cakes & Pastries",
-    "pastries": "Cakes & Pastries",
-    "birthday cake": "Cakes & Pastries",
-    "truffle": "Cakes & Pastries",
-    "black forest": "Cakes & Pastries",
-    "pineapple cake": "Cakes & Pastries",
-    "butterscotch": "Cakes & Pastries",
-    "red velvet": "Cakes & Pastries",
-    "plum cake": "Cakes & Pastries",
-    "cookie": "Cookies & Biscuits",
-    "cookies": "Cookies & Biscuits",
-    "biscuit": "Cookies & Biscuits",
-    "biscuits": "Cookies & Biscuits",
-    "jeera biscuit": "Cookies & Biscuits",
-    "osmania": "Cookies & Biscuits",
-    "macaroon": "Cookies & Biscuits",
-    "choco chip": "Cookies & Biscuits",
-    "bread": "Breads, Pav & Buns",
-    "breads": "Breads, Pav & Buns",
-    "sandwich bread": "Breads, Pav & Buns",
-    "brown bread": "Breads, Pav & Buns",
-    "multigrain": "Breads, Pav & Buns",
-    "pav": "Breads, Pav & Buns",
-    "ladi pav": "Breads, Pav & Buns",
-    "bun": "Breads, Pav & Buns",
-    "buns": "Breads, Pav & Buns",
-    "burger bun": "Breads, Pav & Buns",
-    "rusk": "Rusk & Khari",
-    "toast": "Rusk & Khari",
-    "suji rusk": "Rusk & Khari",
-    "elaichi rusk": "Rusk & Khari",
-    "khari": "Rusk & Khari",
-    "puff": "Puffs, Patties & Muffins",
-    "puffs": "Puffs, Patties & Muffins",
-    "patty": "Puffs, Patties & Muffins",
-    "patties": "Puffs, Patties & Muffins",
-    "aloo patty": "Puffs, Patties & Muffins",
-    "paneer puff": "Puffs, Patties & Muffins",
-    "muffin": "Puffs, Patties & Muffins",
-    "muffins": "Puffs, Patties & Muffins",
-    "cupcake": "Puffs, Patties & Muffins",
-    "cupcakes": "Puffs, Patties & Muffins",
-    "croissant": "Puffs, Patties & Muffins",
-    "croissants": "Puffs, Patties & Muffins",
-    "hamper": "Gift Hampers & Bulk Boxes",
-    "gift": "Gift Hampers & Bulk Boxes",
-    "gift box": "Gift Hampers & Bulk Boxes",
-    "party box": "Gift Hampers & Bulk Boxes",
-    "bulk bakery": "Gift Hampers & Bulk Boxes",
-    "corporate box": "Gift Hampers & Bulk Boxes",
+    "milk rusk": "Milk & Premium Rusks",
+    "mawa rusk": "Milk & Premium Rusks",
+    "mawa": "Milk & Premium Rusks",
+    "suji rusk": "Milk & Premium Rusks",
+    "sooji rusk": "Milk & Premium Rusks",
+    "suji": "Milk & Premium Rusks",
+    "sooji": "Milk & Premium Rusks",
+    "dry fruits rusk": "Milk & Premium Rusks",
+    "dry fruit rusk": "Milk & Premium Rusks",
+    "70gm": "Value & Special Rusks",
+    "gattu": "Value & Special Rusks",
+    "custom rusk": "Value & Special Rusks",
+    "nan khatai": "Biscuits, Nan Khatai & Khari",
+    "nankhatai": "Biscuits, Nan Khatai & Khari",
+    "khatai": "Biscuits, Nan Khatai & Khari",
+    "biscuit": "Biscuits, Nan Khatai & Khari",
+    "biscuits": "Biscuits, Nan Khatai & Khari",
+    "dry fruits biscuits": "Biscuits, Nan Khatai & Khari",
+    "jeera": "Biscuits, Nan Khatai & Khari",
+    "khari": "Biscuits, Nan Khatai & Khari",
 }
 
 STOPWORDS = {
@@ -117,6 +85,10 @@ STOPWORDS = {
     "gms",
     "gram",
     "grams",
+    "cb",
+    "carton",
+    "cartons",
+    "pkt",
     "box",
     "boxes",
     "piece",
@@ -125,6 +97,7 @@ STOPWORDS = {
     "sdz",
     "bakery",
     "fresh",
+    "rusk",
 }
 
 
@@ -199,9 +172,55 @@ def _normalize_category(raw: str | None) -> str | None:
     return raw.strip()
 
 
-def _tokenize(text: str) -> list[str]:
-    tokens = re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower())
-    return [t for t in tokens if t not in STOPWORDS and len(t) >= 2]
+def _normalize_weights(text: str) -> str:
+    low = (text or "").lower().replace("sooji", "suji").replace("nankhatai", "nan khatai")
+    return re.sub(
+        r"\b(\d+(?:\.\d+)?)\s*(?:gm|gms|g|gram|grams)\b",
+        r"\1gm",
+        low,
+    )
+
+
+def _singularize_token(tok: str) -> str:
+    if len(tok) > 4 and tok.endswith("s") and not tok.endswith(("ss", "gm")):
+        return tok[:-1]
+    return tok
+
+
+def _tokenize(text: str, include_generic_product_words: bool = False) -> list[str]:
+    norm = _normalize_weights(text)
+    tokens = re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", norm)
+    extra_keep = {"rusk", "biscuit", "biscuits", "khari", "nankhatai"} if include_generic_product_words else set()
+    out: list[str] = []
+    for t in tokens:
+        if t in STOPWORDS and t not in extra_keep:
+            continue
+        if len(t) >= 2:
+            out.append(_singularize_token(t))
+    return out
+
+
+def is_milk_rusk_ambiguous(query: str | None) -> bool:
+    """Enforce rule: Milk Rusk comes in 300gm (₹775) and 275gm (₹695) — always confirm size."""
+    norm = _normalize_weights(query or "")
+    return "milk" in norm and "300gm" not in norm and "275gm" not in norm and "300" not in norm and "275" not in norm
+
+
+async def build_prompt_product_list_text(db: AsyncSession) -> str:
+    """Format the live CB/Carton product list with rates & packing for {{product_list}}."""
+    res = await db.execute(
+        select(Product)
+        .where(Product.is_active.is_(True))
+        .order_by(Product.sku.asc())
+    )
+    products = list(res.scalars().all())
+    if not products:
+        return "No active products configured."
+    lines: list[str] = []
+    for idx, p in enumerate(products, start=1):
+        rate = format_inr(p.final_price_inr)
+        lines.append(f"{idx}. {p.name} – {p.model} – {rate}")
+    return "\n".join(lines)
 
 
 def _score_product(
@@ -278,6 +297,7 @@ async def search_products_db(
     }
 
     matched_items: list[tuple[float, Product]] = []
+    q_low = (query or "").strip().lower()
     for p in products:
         if norm_cat and p.category.lower() != norm_cat.lower():
             if not query:
@@ -285,16 +305,26 @@ async def search_products_db(
         if brand and brand.strip().lower() not in p.brand.lower():
             continue
 
+        if q_low in {"rusk", "rusks"} and not norm_cat:
+            if "rusk" in p.name.lower():
+                matched_items.append((3.5, p))
+            continue
+
         if tokens or inferred_cat or brand:
             s = _score_product(p, tokens, brand, inferred_cat)
             non_cat_tokens = [t for t in tokens if t not in synonym_words]
             if non_cat_tokens:
-                combined = (
-                    f"{p.sku} {p.name} {p.brand} {p.model} {p.category} "
+                # Never match category descriptor words (e.g. 'Special' from 'Value & Special Rusks')
+                combined_tokens = set(_tokenize(
+                    f"{p.sku} {p.name} {p.model} "
                     f"{' '.join(f'{k} {v}' for k, v in (p.specifications or {}).items())} "
-                    f"{p.description}"
-                ).lower()
-                if not any(t in combined for t in non_cat_tokens):
+                    f"{p.description}",
+                    include_generic_product_words=True,
+                ))
+                combined_raw = _normalize_weights(
+                    f"{p.sku} {p.name} {p.model} {p.description}"
+                )
+                if not any((t in combined_tokens or t in combined_raw) for t in non_cat_tokens):
                     continue
             elif inferred_cat and p.category.lower() != inferred_cat.lower():
                 continue
@@ -322,6 +352,9 @@ async def find_single_product(db: AsyncSession, identifier: str | int) -> Produc
     ident_str = str(identifier).strip()
     if not ident_str:
         return None
+    if is_milk_rusk_ambiguous(ident_str):
+        return None
+    norm_ident = _normalize_weights(ident_str)
     sku_res = await db.execute(
         select(Product).where(Product.sku.ilike(ident_str), Product.is_active.is_(True))
     )
@@ -333,31 +366,29 @@ async def find_single_product(db: AsyncSession, identifier: str | int) -> Produc
         select(Product).where(Product.name.ilike(f"%{ident_str}%"), Product.is_active.is_(True))
     )
     candidates = list(exact_name_res.scalars().all())
-    if candidates:
+    if len(candidates) == 1:
         return candidates[0]
+    if len(candidates) > 1:
+        for c in candidates:
+            if _normalize_weights(c.name) == norm_ident:
+                return c
 
-    scored = await search_products_db(db, query=ident_str, limit=1)
+    scored = await search_products_db(db, query=ident_str, limit=3)
     if scored:
-        prod = await db.get(Product, scored[0]["id"])
-        if prod is not None:
-            synonym_words = {
-                w
-                for phrase in CATEGORY_SYNONYMS
-                for w in _tokenize(phrase)
-            }
-            check_tokens = [
-                t
-                for t in _tokenize(ident_str)
-                if t not in synonym_words and t not in {"eggless", "veg", "vegetarian", "cake"}
-            ]
-            if check_tokens:
-                combined = (
-                    f"{prod.sku} {prod.name} {prod.brand} {prod.model} {prod.category}"
-                ).lower()
-                hits = sum(1 for t in check_tokens if t in combined)
-                if hits < max(1, (len(check_tokens) + 1) // 2):
-                    return None
-            return prod
+        q_tokens = _tokenize(ident_str, include_generic_product_words=True)
+        weight_tokens = re.findall(r"\b\d+(?:\.\d+)?gm\b", norm_ident)
+        for cand in scored:
+            prod = await db.get(Product, cand["id"])
+            if prod is None:
+                continue
+            name_model_norm = _normalize_weights(f"{prod.sku} {prod.name} {prod.model}")
+            name_model_tokens = set(_tokenize(name_model_norm, include_generic_product_words=True))
+            if any(wt not in name_model_norm for wt in weight_tokens):
+                continue
+            if q_tokens and all(
+                (t in name_model_tokens or t in name_model_norm) for t in q_tokens
+            ):
+                return prod
     return None
 
 

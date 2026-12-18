@@ -88,9 +88,9 @@ export const OverviewPage: React.FC<Props> = ({
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>SDZ Foods Products — Bakery & AI Voice Operations</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>SDZ Foods Products — Priya AI Distributor &amp; Order Desk</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Incoming & outgoing Plivo telephone voice agent, bakery order bookings, custom unlisted requests, wholesale leads, and complaints
+            Daily morning distributor calling (Priya), CB/Carton order capture, out-of-list item logging, complaints &amp; post-call JSON owner reports
           </p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>

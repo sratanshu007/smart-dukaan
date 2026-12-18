@@ -78,7 +78,11 @@ Whenever credentials are missing, the system **saves notifications in `notificat
 - Set `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and `OWNER_PHONE_NUMBER` (`+91...`).
 - For alerts sent outside the 24-hour user-initiated service window, register an approved utility template in Meta Business Manager and set `WHATSAPP_TEMPLATE_NAME`.
 
-### B. India-Compliant DLT SMS (MSG91 Flow API v5)
+### B. Owner Post-Call JSON Report Webhook (`OWNER_REPORT_WEBHOOK_URL`)
+- After every call completes, `finalize_call_session` saves the exact distributor JSON report (`date`, `distributor_name`, `city`, `call_status`, `order_received`, `order_items`, `callback_time`, `complaint`, `questions_to_answer`, `summary`) in `CallSession.report_json`.
+- If `OWNER_REPORT_WEBHOOK_URL` is configured in `.env`, the backend also POSTs this JSON report automatically after hangup.
+
+### C. India-Compliant DLT SMS (MSG91 Flow API v5)
 - Register your Entity, Header (`SMRTDU`), and Enquiry Alert Template on a TRAI DLT portal (Jio TrueConnect, Airtel DLT, Videocon PingConnect, etc.).
 - Map the template in MSG91 and set `SMS_PROVIDER=msg91`, `MSG91_AUTH_KEY`, `MSG91_DLT_TEMPLATE_ID`, and `MSG91_SENDER_ID`.
 
@@ -100,10 +104,10 @@ Before signing off production readiness:
 - [ ] `GEMINI_API_KEY` valid and `gemini-4-live` reachable in `/api/admin/status`.
 - [ ] Plivo India account KYC approved, Indian DID assigned, `PUBLIC_BASE_URL` serving HTTPS/WSS from an India server.
 - [ ] `MANAGER_PHONE_NUMBER` and `OWNER_PHONE_NUMBER` configured in E.164 (`+91...`).
-- [ ] Dial the SDZ Foods Products Plivo number from a mobile phone (Incoming Test):
-  1. AI answers immediately with the exact Hindi/Hinglish greeting (`"Namaste! SDZ Foods Products mein aapka swagat hai. Main aapki customer care executive hoon. Batayein, main aapki kya sahayata kar sakti hoon?"`).
-  2. Ask *"Chocolate truffle cake 500g ka kya rate hai?"* → AI calls `search_products`, shares approved packaging & price, and never invents unverified specs.
-  3. Ask for something NOT in catalogue (e.g. *"2 kg sugar-free mango photo cake chahiye"*) → AI never rejects or guesses pricing; it calls `note_customer_request` to save the requirement & generate an owner alert.
-  4. Order booking, wholesale inquiry (`create_wholesale_enquiry`) & complaint handling (`log_customer_complaint`) → All records & owner alerts appear immediately in the Admin Dashboard.
-- [ ] Trigger an Outgoing Call from **Calls → Make Outgoing Call**:
-  1. Enter mobile number + context → Plivo dials from `PLIVO_PHONE_NUMBER` → on answer, AI introduces the bakery & call purpose cleanly and logs transcript, order/custom notes, and call summary.
+- [ ] Add a distributor in **Distributors → Add Distributor** (e.g., *Sharma Traders*, Kanpur) and click **Call Now (Priya)** (or **Call All Active Morning Batch**):
+  1. AI answers on connect as **Priya**: *"गुड मॉर्निंग Sharma Traders जी! मैं प्रिया बोल रही हूँ SDZ Foods Products से। आपका दिन शुभ हो! आज [date] के लिए कोई ऑर्डर है क्या?"*
+  2. Ask *"Milk Rusk ke 10 CB chahiye"* → Priya verifies size (`300gm` ₹775 vs `275gm` ₹695) before recording the order.
+  3. Ask for a mix of catalog SKUs (e.g. *Suji Rusk 350gm*, *Jeera (Khari) 180gm*) and an out-of-list item → Priya notes all items in `CB`, tags out-of-list items as `"लिस्ट से बाहर"`, repeats back for confirmation, and aims to finish within 2 minutes.
+  4. Test special situations: busy callback (`callback_time`), complaint (`log_customer_complaint`), rate/scheme question (`"मैं कन्फ़र्म करके आपको बताती हूँ।"`), wrong number, or voicemail.
+  5. Open **Calls → View Call Details** and inspect the generated **Post-Call Owner JSON Report** (`date`, `distributor_name`, `city`, `call_status`, `order_received`, `order_items`, `callback_time`, `complaint`, `questions_to_answer`, `summary`).
+- [ ] Dial the SDZ Foods Products Plivo number directly from a mobile phone (Incoming Test) to confirm inbound calls greet as Priya and use the live DB CB rate list.

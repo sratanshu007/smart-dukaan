@@ -1,3 +1,38 @@
+export interface DistributorOrderItem {
+  product: string;
+  quantity: string;
+  unit: string;
+  delivery_by: string;
+  notes: string;
+}
+
+export interface DistributorReportJson {
+  date: string;
+  distributor_name: string;
+  city: string;
+  call_status: string;
+  order_received: boolean;
+  order_items: DistributorOrderItem[];
+  callback_time: string;
+  complaint: string;
+  questions_to_answer: string;
+  summary: string;
+}
+
+export interface Distributor {
+  id: number;
+  name: string;
+  phone_number: string;
+  city: string;
+  area: string;
+  preferred_call_time: string;
+  notes: string;
+  is_active: boolean;
+  last_called_at: string | null;
+  last_call_status: string;
+  created_at: string | null;
+}
+
 export interface CallSession {
   id: number;
   call_uuid: string;
@@ -7,6 +42,12 @@ export interface CallSession {
   customer_name?: string;
   customer_phone?: string;
   direction: string;
+  distributor_id?: number | null;
+  distributor_city?: string;
+  call_outcome_status?: string;
+  callback_time?: string;
+  questions_to_answer?: string;
+  report_json?: DistributorReportJson | null;
   outbound_purpose?: string;
   outbound_context?: string;
   outbound_opening_line?: string;
@@ -93,6 +134,9 @@ export interface CustomerEnquiry {
   estimated_total_formatted?: string | null;
   complaint_details?: string;
   order_reference?: string;
+  order_items_json?: DistributorOrderItem[];
+  questions_to_answer?: string;
+  callback_time?: string;
   project_application: string;
   delivery_location: string;
   additional_instructions: string;

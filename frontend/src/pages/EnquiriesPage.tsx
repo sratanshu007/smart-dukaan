@@ -163,15 +163,38 @@ export const EnquiriesPage: React.FC<Props> = ({ onCallCustomer }) => {
                             </div>
                           )}
                         </td>
-                        <td style={{ maxWidth: 260 }}>
-                          <div style={{ fontWeight: 600 }}>{e.product_interested || "Food Product"}</div>
-                          <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                            Qty: {e.quantity_text || e.quantity}
-                            {e.order_purpose ? ` · ${e.order_purpose}` : ""}
-                          </div>
+                        <td style={{ maxWidth: 280 }}>
+                          {e.order_items_json && e.order_items_json.length > 0 ? (
+                            <div style={{ display: "grid", gap: 3 }}>
+                              {e.order_items_json.map((it, idx) => (
+                                <div key={idx} style={{ fontSize: 12.5 }}>
+                                  <strong>{it.product}</strong> · {it.quantity} {it.unit}
+                                  {it.delivery_by ? ` (${it.delivery_by})` : ""}
+                                  {it.notes && (
+                                    <span style={{ color: it.notes.includes("लिस्ट से बाहर") ? "#b45309" : "var(--text-muted)", marginLeft: 4 }}>
+                                      [{it.notes}]
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <>
+                              <div style={{ fontWeight: 600 }}>{e.product_interested || "Distributor Item"}</div>
+                              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                                Qty: {e.quantity_text || e.quantity}
+                                {e.order_purpose ? ` · ${e.order_purpose}` : ""}
+                              </div>
+                            </>
+                          )}
                           {e.estimated_total_formatted && (
                             <div style={{ fontSize: 12.5, fontWeight: 700, color: "#15803d", marginTop: 2 }}>
-                              Catalog Total: {e.estimated_total_formatted}
+                              CB Total (Incl. Tax): {e.estimated_total_formatted}
+                            </div>
+                          )}
+                          {e.questions_to_answer && (
+                            <div style={{ fontSize: 12, color: "#b45309", marginTop: 2 }}>
+                              Question: {e.questions_to_answer}
                             </div>
                           )}
                         </td>
@@ -229,12 +252,13 @@ export const EnquiriesPage: React.FC<Props> = ({ onCallCustomer }) => {
                                 onCallCustomer({
                                   to_number: e.phone_number,
                                   customer_name: e.customer_name || "",
+                                  distributor_city: e.delivery_city || e.delivery_location || "",
                                   call_purpose:
                                     e.lead_category === "wholesale_lead"
                                       ? "wholesale_followup"
                                       : e.lead_category === "custom_request"
                                       ? "custom_bakery_update"
-                                      : "order_confirmation",
+                                      : "morning_order_call",
                                   context_note: `Follow up on ${e.enquiry_code}: ${e.product_interested || e.requirement}`,
                                   related_enquiry_id: e.id,
                                 })
