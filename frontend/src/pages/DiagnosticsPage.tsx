@@ -216,7 +216,7 @@ export const DiagnosticsPage: React.FC<Props> = ({ status, onRefreshStatus }) =>
             <h3 style={{ margin: 0, fontSize: 16 }}>Admin Audio Pipeline Diagnostic</h3>
           </div>
           <p style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 0 }}>
-            Diagnostic tool only (primary product is real PSTN telephone calls via Plivo). Streams 16kHz PCM16 over Plivo WebSocket JSON framing to test Deific Digital's multilingual AI inquiry qualification, spam/IVR termination, verified capability lookups, and barge-in.
+            Diagnostic tool only (primary product is real PSTN telephone calls via Plivo). Streams 16kHz PCM16 over Plivo WebSocket JSON framing to test SDZ Foods Products' Hindi/Hinglish customer care, order booking, wholesale leads, complaint logging, and approved catalog lookups.
           </p>
 
           <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>

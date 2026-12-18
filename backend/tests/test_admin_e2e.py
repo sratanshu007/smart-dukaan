@@ -30,45 +30,47 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         # 4. Built React SPA is served on root /
         spa = client.get("/")
         assert spa.status_code == 200
-        assert "Deific Digital" in spa.text
+        assert "SDZ Foods Products" in spa.text
 
         # 5. Dashboard & Status
         dash = client.get("/api/admin/dashboard", headers=auth)
         assert dash.status_code == 200
-        assert dash.json()["metrics"]["total_products"] >= 10
-        assert "spam_filtered_calls" in dash.json()["metrics"]
+        assert dash.json()["metrics"]["total_products"] >= 20
+        assert "orders_count" in dash.json()["metrics"]
+        assert "wholesale_leads_count" in dash.json()["metrics"]
+        assert "complaints_count" in dash.json()["metrics"]
 
         st = client.get("/api/admin/status", headers=auth)
         assert st.status_code == 200
         assert "gemini" in st.json() and "plivo" in st.json()
 
-        # 6. Solutions CRUD supports zero-priced service entries & optional internal estimates
+        # 6. Product CRUD recalculates discounted INR price accurately
         created = client.post(
             "/api/admin/products",
             headers=auth,
             json={
-                "sku": "DD-TEST-999",
-                "name": "Custom ERP Dashboard",
-                "brand": "Application",
-                "model": "Web ERP",
-                "category": "Custom Software",
-                "price_inr": 0,
-                "discount_percent": 0,
-                "discount_label": "Custom Scope & Quote",
-                "stock_quantity": 1,
+                "sku": "SDZ-TEST-999",
+                "name": "SDZ Roasted Moong Dal Snacks 500g",
+                "brand": "SDZ Foods",
+                "model": "500g Stand-Up Pouch",
+                "category": "Dry Fruits & Snacks",
+                "price_inr": 200,
+                "discount_percent": 10,
+                "discount_label": "Approved Retail Deal",
+                "stock_quantity": 50,
             },
         )
         assert created.status_code == 200
         pid = created.json()["product"]["id"]
-        assert created.json()["product"]["selling_price_inr"] == 0.0
+        assert created.json()["product"]["selling_price_inr"] == 180.0
 
         updated = client.patch(
             f"/api/admin/products/{pid}",
             headers=auth,
-            json={"discount_label": "Milestone Based Scope"},
+            json={"discount_percent": 20},
         )
         assert updated.status_code == 200
-        assert updated.json()["product"]["discount_label"] == "Milestone Based Scope"
+        assert updated.json()["product"]["selling_price_inr"] == 160.0
 
         deleted = client.delete(f"/api/admin/products/{pid}", headers=auth)
         assert deleted.status_code == 200
@@ -95,10 +97,10 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
             json={"manager_available": True, "gemini_voice": "Kore"},
         )
 
-        # 8. Test notification pipeline cleanly creates DD- lead & records pending when external keys absent
+        # 8. Test notification pipeline cleanly creates SDZ- order & records pending when external keys absent
         notif_test = client.post("/api/admin/notifications/test", headers=auth)
         assert notif_test.status_code == 200
-        assert notif_test.json()["enquiry"]["enquiry_code"].startswith("DD-")
+        assert notif_test.json()["enquiry"]["enquiry_code"].startswith("SDZ-")
         assert len(notif_test.json()["deliveries"]) >= 1
         assert notif_test.json()["deliveries"][0]["status"] == "pending"
 

@@ -31,8 +31,8 @@ def build_answer_stream_xml(
     if not gemini_ready:
         response.add(
             plivo.xml.SpeakElement(
-                f"Hello! Thank you for calling {effective_store}. "
-                "Our AI assistant is currently undergoing brief maintenance.",
+                f"Namaste! {effective_store} mein aapka swagat hai. "
+                "Hamara AI customer care system abhi maintenance par hai.",
                 language="en-IN",
             )
         )
@@ -86,7 +86,7 @@ def build_answer_stream_xml(
     # Safe non-silent fallback if stream terminates unexpectedly without hangup
     response.add(
         plivo.xml.SpeakElement(
-            f"Thank you for calling {effective_store}. Have a wonderful day!",
+            f"{effective_store} se judne ke liye aapka dhanyavaad. Aapka din shubh ho!",
             language="en-IN",
         )
     )

@@ -25,7 +25,7 @@ export const SettingsPage: React.FC = () => {
   }, []);
 
   if (!settings) {
-    return <div style={{ color: "var(--text-muted)" }}>Loading Deific Digital settings...</div>;
+    return <div style={{ color: "var(--text-muted)" }}>Loading SDZ Foods Products settings...</div>;
   }
 
   const handleSave = async (e: React.FormEvent) => {
@@ -48,9 +48,9 @@ export const SettingsPage: React.FC = () => {
     <form onSubmit={handleSave}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>AI Voice Assistant, Agency & Escalation Settings</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>AI Customer Care, Company & Order Settings</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Configure Deific Digital profile, Gemini Live voice persona, call opening script, and owner message alerts
+            Configure SDZ Foods Products profile, Hindi/Hinglish voice executive, sales/support escalation, and owner alerts
           </p>
         </div>
         <button className="btn btn-primary" type="submit" disabled={saving}>
@@ -123,7 +123,7 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Core Offerings (Apps & Automation)</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Product Lines / Categories</label>
             <textarea
               className="textarea"
               rows={2}
@@ -132,7 +132,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Solution Delivery Scope</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Delivery Policy & Locations</label>
             <textarea
               className="textarea"
               rows={2}
@@ -143,7 +143,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Billing / Engagement Info</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Order Confirmation & Payment Policy</label>
             <input
               className="input"
               value={settings.payment_options}
@@ -151,7 +151,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>About Deific Digital</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>About SDZ Foods Products</label>
             <textarea
               className="textarea"
               rows={2}
@@ -161,10 +161,10 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           <hr style={{ border: "none", borderTop: "1px solid var(--border)", margin: "4px 0" }} />
-          <h3 style={{ margin: 0, fontSize: 16 }}>Owner Escalation & Lead Notifications</h3>
+          <h3 style={{ margin: 0, fontSize: 16 }}>Sales Team Escalation & Owner Notifications</h3>
 
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Owner / Human Team Label</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Sales / Support Manager Name</label>
             <input
               className="input"
               value={settings.manager_name}
@@ -172,7 +172,7 @@ export const SettingsPage: React.FC = () => {
             />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Owner / Callback Line (Optional E.164)</label>
+            <label style={{ fontSize: 12.5, fontWeight: 600 }}>Manager Transfer Phone (E.164 e.g. +9198...)</label>
             <input
               className="input"
               value={settings.manager_phone}
@@ -186,7 +186,7 @@ export const SettingsPage: React.FC = () => {
               checked={settings.manager_available}
               onChange={(e) => setSettings({ ...settings, manager_available: e.target.checked })}
             />
-            Allow live transfer (unchecked = follow Section 7 Message Taking Flow when busy)
+            Manager available for live call transfers
           </label>
 
           <div>
@@ -289,7 +289,7 @@ export const SettingsPage: React.FC = () => {
             <textarea
               className="textarea"
               rows={3}
-              placeholder="Any extra Deific Digital call instructions appended to the Master Prompt..."
+              placeholder="Any extra SDZ Foods Products instructions appended to the Master Prompt..."
               value={settings.system_prompt_extra}
               onChange={(e) => setSettings({ ...settings, system_prompt_extra: e.target.value })}
             />

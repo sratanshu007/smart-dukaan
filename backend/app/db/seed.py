@@ -27,36 +27,18 @@ LEGACY_ELECTRICAL_GREETING = (
 )
 
 EXACT_AI_GREETING = (
-    "Hello! Thank you for calling [COMPANY NAME]. I am your AI Assistant. "
-    "Could you please tell me what kind of application you want to build "
-    "or what type of automation you need for your business?"
+    "Namaste! [COMPANY NAME] mein aapka swagat hai. "
+    "Main aapki customer care executive hoon. "
+    "Batayein, main aapki kya sahayata kar sakti hoon?"
 )
 
 DEFAULT_RECORDING_NOTICE = (
-    "This call may be recorded and transcribed for quality purposes."
+    "Quality aur service training ke liye yeh call record aur transcribe ho sakti hai."
 )
 
 LEGACY_DEMO_PREFIXES = (
-    "SD-PHN-",
-    "SD-LPT-",
-    "SD-TV-",
-    "SD-FRG-",
-    "SD-AC-",
-    "SD-WM-",
-    "SD-AUD-",
-    "SD-WTC-",
-    "SD-HAP-",
-    "SD-ACC-",
-    "SD-LED-",
-    "SD-BLB-",
-    "SD-FAN-",
-    "SD-WIR-",
-    "SD-MCB-",
-    "SD-SWI-",
-    "SD-INV-",
-    "SD-CON-",
-    "SD-GEY-",
-    "SD-MTR-",
+    "SD-",
+    "DD-",
 )
 
 
@@ -66,185 +48,412 @@ def _final_price(price: float, discount_pct: float) -> Decimal:
     return (p * (Decimal("100") - d) / Decimal("100")).quantize(Decimal("0.01"))
 
 
-DEMO_SOLUTIONS: list[dict] = [
+DEMO_FOOD_PRODUCTS: list[dict] = [
+    # --- Spices & Masalas (5) ---
     {
-        "sku": "DD-APP-001",
-        "name": "Android & iOS Mobile Application",
-        "brand": "Application",
-        "model": "Mobile App (Android / iOS)",
-        "category": "Mobile Applications",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-SPC-001",
+        "name": "SDZ Pure Haldi (Turmeric) Powder 500g",
+        "brand": "SDZ Foods",
+        "model": "500g Stand-Up Zip Pouch",
+        "category": "Spices & Masalas",
+        "price_inr": 160,
+        "discount_percent": 12.5,
+        "discount_label": "Introductory Retail Price (Demo)",
+        "stock_quantity": 250,
+        "warranty": "12 Months Best Before",
         "specifications": {
-            "Platforms": "Android, iOS, Cross-Platform",
-            "Typical Use": "Customer apps, booking apps, delivery/field staff apps, B2B portals",
+            "Net Weight": "500g",
+            "Packaging": "Food-Grade Stand-Up Zip Pouch",
+            "Highlights": "Demo item — naturally vibrant color and aroma, hygienically packed",
         },
-        "description": "Custom Android and iOS mobile applications tailored to business workflows, user roles, and backend APIs.",
-        "highlights": ["Android & iOS", "Role-Based Access", "API & Push Notifications"],
+        "description": "Editable demo food product: Hygienically ground turmeric powder suitable for daily home cooking and retail.",
+        "highlights": ["500g Zip Pouch", "12 Months Shelf Life", "Retail & Bulk Packs Available"],
     },
     {
-        "sku": "DD-WEB-001",
-        "name": "Custom Web Application & Business Portal",
-        "brand": "Application",
-        "model": "Web Application",
-        "category": "Web Applications",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-SPC-002",
+        "name": "SDZ Kashmiri Lal Mirch Powder 500g",
+        "brand": "SDZ Foods",
+        "model": "500g Laminated Pouch",
+        "category": "Spices & Masalas",
+        "price_inr": 280,
+        "discount_percent": 10.71,
+        "discount_label": "Introductory Retail Price (Demo)",
+        "stock_quantity": 180,
+        "warranty": "12 Months Best Before",
         "specifications": {
-            "Platforms": "Web / Desktop Browser",
-            "Typical Use": "Customer portals, SaaS products, operations & vendor management",
+            "Net Weight": "500g",
+            "Packaging": "Moisture-Lock Laminated Pouch",
+            "Spice Level": "Mild Heat, Rich Color",
         },
-        "description": "Responsive web applications and browser portals built around business operations and user workflows.",
-        "highlights": ["Cloud Web App", "Custom Workflows", "Multi-User Roles"],
+        "description": "Editable demo food product: Vibrant red chilli powder for rich color and mild spiciness.",
+        "highlights": ["500g Pack", "Mild Heat", "Hygienic Sealed Packaging"],
     },
     {
-        "sku": "DD-ECM-001",
-        "name": "E-Commerce Platform & Online Storefront",
-        "brand": "Application",
-        "model": "E-Commerce Web / App",
-        "category": "E-Commerce Platforms",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-SPC-003",
+        "name": "SDZ Dhania (Coriander) Powder 500g",
+        "brand": "SDZ Foods",
+        "model": "500g Zip Pouch",
+        "category": "Spices & Masalas",
+        "price_inr": 145,
+        "discount_percent": 10.34,
+        "discount_label": "Introductory Retail Price (Demo)",
+        "stock_quantity": 220,
+        "warranty": "12 Months Best Before",
         "specifications": {
-            "Platforms": "Web + Optional Android/iOS Companion",
-            "Capabilities": "Product catalog, cart, order tracking, admin console",
+            "Net Weight": "500g",
+            "Packaging": "Stand-Up Pouch",
         },
-        "description": "End-to-end e-commerce storefront and order operations dashboard for D2C or B2B businesses.",
-        "highlights": ["Order Management", "Catalog & Inventory", "Admin Control"],
+        "description": "Editable demo food product: Freshly milled coriander powder for everyday curries and gravies.",
+        "highlights": ["500g Pouch", "Fresh Aroma"],
     },
     {
-        "sku": "DD-CRM-001",
-        "name": "Custom CRM & Business Operations Dashboard",
-        "brand": "Application",
-        "model": "CRM / Analytics Dashboard",
-        "category": "Custom CRM & Dashboards",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-SPC-004",
+        "name": "SDZ Shahi Garam Masala 200g",
+        "brand": "SDZ Foods",
+        "model": "200g Box + Foil Inner Pack",
+        "category": "Spices & Masalas",
+        "price_inr": 185,
+        "discount_percent": 8.11,
+        "discount_label": "Approved Retail Pack",
+        "stock_quantity": 140,
+        "warranty": "12 Months Best Before",
         "specifications": {
-            "Platforms": "Web Dashboard",
-            "Capabilities": "Lead pipeline, customer history, team tasks, analytics reporting",
+            "Net Weight": "200g",
+            "Packaging": "Mono Carton + Aroma-Lock Inner Pouch",
         },
-        "description": "Centralized CRM and management dashboard to track leads, inquiries, follow-ups, and business KPIs.",
-        "highlights": ["Lead Pipeline", "Follow-Up Tracking", "Live KPIs"],
+        "description": "Editable demo food product: Blended aromatic whole spices for Indian gravies and biryani.",
+        "highlights": ["200g Box", "Aroma Lock Pack"],
     },
     {
-        "sku": "DD-SFT-001",
-        "name": "Custom Business Software & Internal ERP",
-        "brand": "Application",
-        "model": "Custom Web / Desktop Software",
-        "category": "Custom Software",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-SPC-005",
+        "name": "SDZ Whole Jeera (Cumin Seeds) 1 kg",
+        "brand": "SDZ Foods",
+        "model": "1 kg Bulk Value Pouch",
+        "category": "Spices & Masalas",
+        "price_inr": 520,
+        "discount_percent": 7.69,
+        "discount_label": "1 kg Value Pack",
+        "stock_quantity": 95,
+        "warranty": "12 Months Best Before",
         "specifications": {
-            "Platforms": "Web / Desktop",
-            "Capabilities": "Custom internal software tailored to existing spreadsheets or legacy operations",
+            "Net Weight": "1 kg",
+            "Packaging": "Heavy-Duty Poly Pouch",
         },
-        "description": "Bespoke software built around specialized business rules, approvals, and internal operations.",
-        "highlights": ["Bespoke Architecture", "Legacy Replacement", "Custom Reporting"],
+        "description": "Editable demo food product: Machine-cleaned bold whole cumin seeds for home and catering.",
+        "highlights": ["1 kg Pack", "Machine Cleaned"],
+    },
+    # --- Atta & Flours (3) ---
+    {
+        "sku": "SDZ-ATT-001",
+        "name": "SDZ Chakki Fresh Whole Wheat Atta 10 kg",
+        "brand": "SDZ Foods",
+        "model": "10 kg Carry Sack",
+        "category": "Atta & Flours",
+        "price_inr": 440,
+        "discount_percent": 9.09,
+        "discount_label": "10 kg Family Pack",
+        "stock_quantity": 300,
+        "warranty": "3 Months Best Before",
+        "specifications": {
+            "Net Weight": "10 kg",
+            "Packaging": "Laminated BOPP Carry Bag",
+        },
+        "description": "Editable demo food product: Stone-ground whole wheat flour for soft rotis and parathas.",
+        "highlights": ["10 kg Bag", "Soft Rotis"],
     },
     {
-        "sku": "DD-WAA-001",
-        "name": "WhatsApp Business Automation & Lead Bot",
-        "brand": "Automation",
-        "model": "WhatsApp Automation",
-        "category": "WhatsApp Automation",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-ATT-002",
+        "name": "SDZ Fine Chana Besan 1 kg",
+        "brand": "SDZ Foods",
+        "model": "1 kg Stand-Up Pouch",
+        "category": "Atta & Flours",
+        "price_inr": 135,
+        "discount_percent": 11.11,
+        "discount_label": "Retail Pack",
+        "stock_quantity": 190,
+        "warranty": "6 Months Best Before",
         "specifications": {
-            "Channels": "WhatsApp Business Cloud API",
-            "Capabilities": "Instant inquiry capture, automated follow-ups, owner alerts, CRM sync",
+            "Net Weight": "1 kg",
+            "Packaging": "Food-Grade Pouch",
         },
-        "description": "Automated WhatsApp customer inquiry flows, instant notifications, and structured CRM handoff.",
-        "highlights": ["Auto Replies", "Lead Capture", "CRM Sync"],
+        "description": "Editable demo food product: Fine milled gram flour ideal for kadhi, pakoras, and sweets.",
+        "highlights": ["1 kg Pouch", "Smooth Texture"],
     },
     {
-        "sku": "DD-VOC-001",
-        "name": "AI Voice Calling Assistant (Inbound & Follow-Up)",
-        "brand": "Automation",
-        "model": "AI Calling Agent",
-        "category": "AI Calling & Voice Agents",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-ATT-003",
+        "name": "SDZ Roasted Rava / Sooji 1 kg",
+        "brand": "SDZ Foods",
+        "model": "1 kg Pouch",
+        "category": "Atta & Flours",
+        "price_inr": 78,
+        "discount_percent": 10.26,
+        "discount_label": "Retail Pack",
+        "stock_quantity": 160,
+        "warranty": "6 Months Best Before",
         "specifications": {
-            "Languages": "English, Hindi, Hinglish",
-            "Capabilities": "Call qualification, spam/IVR filtering, transcript & lead alerts",
+            "Net Weight": "1 kg",
+            "Packaging": "Sealed Poly Pouch",
         },
-        "description": "Conversational AI phone assistant that qualifies inquiries naturally, filters spam, and logs structured leads.",
-        "highlights": ["English/Hindi/Hinglish", "Lead Qualification", "Real-Time Transcripts"],
+        "description": "Editable demo food product: Hygienic granulated semolina for halwa, idli, and upma.",
+        "highlights": ["1 kg Pack", "Pre-Cleaned"],
+    },
+    # --- Basmati & Daily Rice (2) ---
+    {
+        "sku": "SDZ-RIC-001",
+        "name": "SDZ Royal Long Grain Basmati Rice 5 kg",
+        "brand": "SDZ Foods",
+        "model": "5 kg Handle Bag",
+        "category": "Basmati & Daily Rice",
+        "price_inr": 695,
+        "discount_percent": 10.79,
+        "discount_label": "5 kg Heritage Pack",
+        "stock_quantity": 150,
+        "warranty": "24 Months Best Before",
+        "specifications": {
+            "Net Weight": "5 kg",
+            "Packaging": "Zipper Handle Non-Woven Bag",
+        },
+        "description": "Editable demo food product: Aged extra-long grain basmati rice ideal for pulao and biryani.",
+        "highlights": ["5 kg Handle Bag", "Aged Grain"],
     },
     {
-        "sku": "DD-BOT-001",
-        "name": "Website & Support AI Chatbot Automation",
-        "brand": "Automation",
-        "model": "AI Chatbot",
-        "category": "AI Chatbots",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-RIC-002",
+        "name": "SDZ Daily Sona Masoori Rice 10 kg",
+        "brand": "SDZ Foods",
+        "model": "10 kg Woven Sack",
+        "category": "Basmati & Daily Rice",
+        "price_inr": 640,
+        "discount_percent": 9.38,
+        "discount_label": "10 kg Household & Retail Pack",
+        "stock_quantity": 120,
+        "warranty": "18 Months Best Before",
         "specifications": {
-            "Channels": "Website Widget, WhatsApp, Social DMs",
-            "Capabilities": "24/7 customer inquiry qualification and team handoff",
+            "Net Weight": "10 kg",
+            "Packaging": "Double-Stitched Bag",
         },
-        "description": "AI chatbot assistant to capture requirements, answer verified FAQs, and route qualified inquiries.",
-        "highlights": ["24/7 Response", "Lead Qualification", "Verified Answers"],
+        "description": "Editable demo food product: Lightweight aromatic daily rice for steamed rice and khichdi.",
+        "highlights": ["10 kg Bag", "Daily Meal Rice"],
+    },
+    # --- Cooking Oils & Ghee (3) ---
+    {
+        "sku": "SDZ-OIL-001",
+        "name": "SDZ Kachi Ghani Mustard Oil 1 Litre",
+        "brand": "SDZ Foods",
+        "model": "1 Litre PET Bottle",
+        "category": "Cooking Oils & Ghee",
+        "price_inr": 195,
+        "discount_percent": 7.69,
+        "discount_label": "1L Approved Price",
+        "stock_quantity": 240,
+        "warranty": "12 Months Best Before",
+        "specifications": {
+            "Net Volume": "1 Litre",
+            "Packaging": "Tamper-Proof PET Bottle",
+        },
+        "description": "Editable demo food product: Cold-pressed kachi ghani mustard oil with natural pungency.",
+        "highlights": ["1L Bottle", "Tamper-Proof Seal"],
     },
     {
-        "sku": "DD-LED-001",
-        "name": "Lead Management & CRM Integration Automation",
-        "brand": "Automation",
-        "model": "Lead & CRM Sync",
-        "category": "Lead & CRM Automation",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-OIL-002",
+        "name": "SDZ Kachi Ghani Mustard Oil 5 Litre Jar",
+        "brand": "SDZ Foods",
+        "model": "5 Litre HDPE Jar",
+        "category": "Cooking Oils & Ghee",
+        "price_inr": 950,
+        "discount_percent": 9.47,
+        "discount_label": "5L Family & Kitchen Jar",
+        "stock_quantity": 85,
+        "warranty": "12 Months Best Before",
         "specifications": {
-            "Integrations": "CRM, Forms, WhatsApp, Call Logs, Google Sheets",
-            "Capabilities": "Zero manual copy-paste, instant sales team notifications",
+            "Net Volume": "5 Litre",
+            "Packaging": "Food-Grade Handle Jar",
         },
-        "description": "End-to-end workflow automation linking incoming calls, forms, and WhatsApp leads directly into your CRM.",
-        "highlights": ["Auto Lead Routing", "CRM Integration", "Follow-Up Reminders"],
+        "description": "Editable demo food product: Value 5-litre kachi ghani mustard oil jar for families and kitchens.",
+        "highlights": ["5L Jar", "Value Pack"],
     },
     {
-        "sku": "DD-INV-001",
-        "name": "Invoice & Back-Office Workflow Automation",
-        "brand": "Automation",
-        "model": "Invoice & Ops Automation",
-        "category": "Invoice & Workflow Automation",
-        "price_inr": 0,
-        "discount_percent": 0,
-        "discount_label": "Custom Scope & Quote",
-        "stock_quantity": 1,
-        "warranty": "Ongoing Team Support Options",
+        "sku": "SDZ-OIL-003",
+        "name": "SDZ Shuddh Cow Desi Ghee 1 Litre Jar",
+        "brand": "SDZ Foods",
+        "model": "1 Litre Glass / Tin Jar",
+        "category": "Cooking Oils & Ghee",
+        "price_inr": 720,
+        "discount_percent": 6.94,
+        "discount_label": "Approved Retail Pack",
+        "stock_quantity": 110,
+        "warranty": "9 Months Best Before",
         "specifications": {
-            "Capabilities": "Automated invoice generation, payment reminders, ERP/sheet sync",
+            "Net Volume": "1 Litre",
+            "Packaging": "Sealed Jar",
         },
-        "description": "Automates repetitive billing, invoicing, approvals, and status updates across existing business tools.",
-        "highlights": ["Auto Invoicing", "Payment Reminders", "Workflow Sync"],
+        "description": "Editable demo food product: Granular aromatic desi ghee packed under hygienic quality checks.",
+        "highlights": ["1L Jar", "Rich Aroma"],
+    },
+    # --- Pulses & Dals (2) ---
+    {
+        "sku": "SDZ-DAL-001",
+        "name": "SDZ Unpolished Toor / Arhar Dal 1 kg",
+        "brand": "SDZ Foods",
+        "model": "1 kg Pouch",
+        "category": "Pulses & Dals",
+        "price_inr": 175,
+        "discount_percent": 8.57,
+        "discount_label": "Retail Pack",
+        "stock_quantity": 210,
+        "warranty": "12 Months Best Before",
+        "specifications": {
+            "Net Weight": "1 kg",
+            "Packaging": "Window Stand-Up Pouch",
+        },
+        "description": "Editable demo food product: Unpolished uniform grain arhar dal for everyday home cooking.",
+        "highlights": ["1 kg Pack", "Quick Cooking"],
+    },
+    {
+        "sku": "SDZ-DAL-002",
+        "name": "SDZ Yellow Moong Dal 1 kg",
+        "brand": "SDZ Foods",
+        "model": "1 kg Pouch",
+        "category": "Pulses & Dals",
+        "price_inr": 150,
+        "discount_percent": 10.0,
+        "discount_label": "Retail Pack",
+        "stock_quantity": 175,
+        "warranty": "12 Months Best Before",
+        "specifications": {
+            "Net Weight": "1 kg",
+            "Packaging": "Sealed Pouch",
+        },
+        "description": "Editable demo food product: Clean split yellow moong dal, easy to digest and quick to cook.",
+        "highlights": ["1 kg Pouch", "Clean Sorted Grains"],
+    },
+    # --- Dry Fruits & Snacks (3) ---
+    {
+        "sku": "SDZ-DRY-001",
+        "name": "SDZ California Almonds (Badam) 500g",
+        "brand": "SDZ Foods",
+        "model": "500g Re-sealable Jar / Pouch",
+        "category": "Dry Fruits & Snacks",
+        "price_inr": 540,
+        "discount_percent": 11.11,
+        "discount_label": "500g Festive & Daily Pack",
+        "stock_quantity": 130,
+        "warranty": "9 Months Best Before",
+        "specifications": {
+            "Net Weight": "500g",
+            "Packaging": "Zip-Lock Pouch",
+        },
+        "description": "Editable demo food product: Crunchy whole almonds packed in airtight moisture-resistant pouches.",
+        "highlights": ["500g Pack", "Airtight Zip Pouch"],
+    },
+    {
+        "sku": "SDZ-DRY-002",
+        "name": "SDZ Whole W320 Cashews (Kaju) 500g",
+        "brand": "SDZ Foods",
+        "model": "500g Vacuum Pouch",
+        "category": "Dry Fruits & Snacks",
+        "price_inr": 580,
+        "discount_percent": 8.62,
+        "discount_label": "500g Pack",
+        "stock_quantity": 90,
+        "warranty": "9 Months Best Before",
+        "specifications": {
+            "Net Weight": "500g",
+            "Packaging": "Vacuum Freshness Pouch",
+        },
+        "description": "Editable demo food product: Bold W320 whole cashew kernels sealed for crisp crunch.",
+        "highlights": ["500g Vacuum Pack", "W320 Grade"],
+    },
+    {
+        "sku": "SDZ-SNK-001",
+        "name": "SDZ Roasted Makhana (Fox Nuts) 250g",
+        "brand": "SDZ Foods",
+        "model": "250g Reusable Jar",
+        "category": "Dry Fruits & Snacks",
+        "price_inr": 260,
+        "discount_percent": 11.54,
+        "discount_label": "Healthy Snack Jar",
+        "stock_quantity": 115,
+        "warranty": "6 Months Best Before",
+        "specifications": {
+            "Net Weight": "250g",
+            "Packaging": "Airtight PET Jar",
+        },
+        "description": "Editable demo food product: Lightly roasted crunchy makhana for everyday tea-time snacking.",
+        "highlights": ["250g Jar", "Roasted Snack"],
+    },
+    # --- Tea, Beverages & Honey (2) ---
+    {
+        "sku": "SDZ-TEA-001",
+        "name": "SDZ Strong Assam CTC Leaf Tea 1 kg",
+        "brand": "SDZ Foods",
+        "model": "1 kg Aroma Pack",
+        "category": "Tea, Beverages & Honey",
+        "price_inr": 390,
+        "discount_percent": 10.26,
+        "discount_label": "1 kg Family Pack",
+        "stock_quantity": 140,
+        "warranty": "12 Months Best Before",
+        "specifications": {
+            "Net Weight": "1 kg",
+            "Packaging": "Foil-Lined Pouch",
+        },
+        "description": "Editable demo food product: Rich, strong Assam CTC tea granules for flavorful morning chai.",
+        "highlights": ["1 kg Pack", "Rich Color & Aroma"],
+    },
+    {
+        "sku": "SDZ-HNY-001",
+        "name": "SDZ Pure Forest Honey (Shahad) 500g",
+        "brand": "SDZ Foods",
+        "model": "500g Glass Bottle",
+        "category": "Tea, Beverages & Honey",
+        "price_inr": 295,
+        "discount_percent": 8.47,
+        "discount_label": "Glass Bottle Pack",
+        "stock_quantity": 125,
+        "warranty": "24 Months Best Before",
+        "specifications": {
+            "Net Weight": "500g",
+            "Packaging": "Sealed Glass Bottle",
+        },
+        "description": "Editable demo food product: Hygienically bottled natural forest honey for daily household use.",
+        "highlights": ["500g Glass Bottle", "Long Shelf Life"],
+    },
+    # --- Pickles, Papad & Instant Mixes (2) ---
+    {
+        "sku": "SDZ-PCK-001",
+        "name": "SDZ Homemade Style Mango Pickle (Aam Achar) 500g",
+        "brand": "SDZ Foods",
+        "model": "500g Food-Grade Jar",
+        "category": "Pickles, Papad & Instant Mixes",
+        "price_inr": 170,
+        "discount_percent": 8.82,
+        "discount_label": "500g Jar",
+        "stock_quantity": 160,
+        "warranty": "18 Months Best Before",
+        "specifications": {
+            "Net Weight": "500g",
+            "Packaging": "Leak-Proof Jar",
+        },
+        "description": "Editable demo food product: Traditional spiced mango pickle prepared with aromatic spices.",
+        "highlights": ["500g Jar", "Traditional Recipe"],
+    },
+    {
+        "sku": "SDZ-PPD-001",
+        "name": "SDZ Punjabi Masala Urad Papad 400g",
+        "brand": "SDZ Foods",
+        "model": "400g Protective Box Pack",
+        "category": "Pickles, Papad & Instant Mixes",
+        "price_inr": 130,
+        "discount_percent": 7.69,
+        "discount_label": "400g Pack",
+        "stock_quantity": 180,
+        "warranty": "9 Months Best Before",
+        "specifications": {
+            "Net Weight": "400g",
+            "Packaging": "Inner Sealed Film + Protective Sleeve",
+        },
+        "description": "Editable demo food product: Crisp spiced urad dal papad suitable for roasting or frying.",
+        "highlights": ["400g Pack", "Crisp & Flavorful"],
     },
 ]
 
@@ -261,15 +470,17 @@ def _is_old_greeting(text: str | None) -> bool:
         or "smart dukaan" in low
         or "shree dm electric" in low
         or "diffic digital" in low
+        or "deific digital" in low
+        or "application you want to build" in low
     )
 
 
 async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
-    """Idempotently seed StoreSetting, AdminUser, and Deific Digital verified solutions catalog."""
+    """Idempotently seed StoreSetting, AdminUser, and editable SDZ Foods demo product catalogue."""
     settings = get_settings()
     created_products = 0
 
-    # 1. Agency / Store settings singleton
+    # 1. Company settings singleton
     existing_store = await db.get(StoreSetting, 1)
     if existing_store is None:
         db.add(
@@ -291,9 +502,9 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
                 recording_notice_text=DEFAULT_RECORDING_NOTICE,
                 gemini_model=settings.gemini_live_model,
                 gemini_voice=settings.gemini_voice_name,
-                manager_name="Deific Digital Team",
+                manager_name="SDZ Foods Team",
                 manager_phone=settings.manager_phone_number,
-                manager_available=False,
+                manager_available=True,
                 owner_phone=settings.owner_phone_number,
                 whatsapp_enabled=True,
                 sms_enabled=True,
@@ -314,34 +525,37 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             "support@shreedmelectric.in",
         }:
             existing_store.support_email = settings.store_support_email
-        if (existing_store.recording_notice_text or "").strip().startswith("Quality aur training ke liye"):
+        if (existing_store.recording_notice_text or "").strip().startswith("This call may be recorded"):
             existing_store.recording_notice_text = DEFAULT_RECORDING_NOTICE
         if (existing_store.manager_name or "").strip() in {
             "Rajesh Sharma (Quotation Executive)",
             "Diffic Digital Team",
+            "Deific Digital Team",
         }:
-            existing_store.manager_name = "Deific Digital Team"
-        if (existing_store.opening_hours or "").strip() == "Monday to Saturday, 9:30 AM to 8:30 PM IST":
+            existing_store.manager_name = "SDZ Foods Team"
+        if (existing_store.opening_hours or "").strip() in {
+            "Monday to Saturday, 9:30 AM to 8:30 PM IST",
+            "Monday to Saturday, 10:00 AM to 7:00 PM IST",
+        }:
             existing_store.opening_hours = settings.store_opening_hours
-        if not (existing_store.brands_dealt_in or "").strip() or any(
-            b in (existing_store.brands_dealt_in or "").lower()
-            for b in ("havells", "polycab", "crompton", "finolex")
+        brands_low = (existing_store.brands_dealt_in or "").lower()
+        if not brands_low.strip() or any(
+            m in brands_low for m in ("havells", "polycab", "mobile apps", "whatsapp automation")
         ):
             existing_store.brands_dealt_in = settings.store_brands_dealt_in
-        if (
-            not (existing_store.delivery_availability or "").strip()
-            or "ncr/city" in (existing_store.delivery_availability or "").lower()
-            or "kanpur" in (existing_store.delivery_availability or "").lower()
+        deliv_low = (existing_store.delivery_availability or "").lower()
+        if not deliv_low.strip() or any(
+            m in deliv_low for m in ("ncr/city", "kanpur", "android/ios mobile apps", "workflow automations")
         ):
             existing_store.delivery_availability = settings.store_delivery_availability
-        if not (existing_store.payment_options or "").strip() or "cheque / gst billing" in (
-            existing_store.payment_options or ""
-        ).lower():
+        pay_low = (existing_store.payment_options or "").lower()
+        if not pay_low.strip() or any(
+            m in pay_low for m in ("cheque / gst billing", "after requirement review")
+        ):
             existing_store.payment_options = settings.store_payment_options
-        if (
-            not (existing_store.business_info or "").strip()
-            or "electrical goods supplier" in (existing_store.business_info or "").lower()
-            or "diffic digital" in (existing_store.business_info or "").lower()
+        info_low = (existing_store.business_info or "").lower()
+        if not info_low.strip() or any(
+            m in info_low for m in ("electrical goods supplier", "diffic digital", "deific digital")
         ):
             existing_store.business_info = settings.store_business_info
 
@@ -359,7 +573,7 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             )
         )
 
-    # 3. Clean up legacy electronics/electrical demo items
+    # 3. Remove previous non-SDZ demo entries cleanly
     legacy_res = await db.execute(
         select(Product).where(Product.is_demo_data.is_(True))
     )
@@ -383,17 +597,17 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             for p in ref_prods.scalars().all():
                 p.is_active = False
 
-    # 4. Deific Digital verified solutions catalog
+    # 4. Seed editable SDZ Foods Products demo catalog
     existing_skus_res = await db.execute(select(Product.sku))
     existing_skus = set(existing_skus_res.scalars().all())
 
-    for item in DEMO_SOLUTIONS:
+    for item in DEMO_FOOD_PRODUCTS:
         if item["sku"] in existing_skus:
             continue
         price = Decimal(str(item["price_inr"]))
         discount = Decimal(str(item.get("discount_percent", 0)))
         final_p = _final_price(float(price), float(discount))
-        stock_qty = int(item.get("stock_quantity", 1))
+        stock_qty = int(item.get("stock_quantity", 0))
         db.add(
             Product(
                 sku=item["sku"],
@@ -409,7 +623,7 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
                 in_stock=stock_qty > 0,
                 specifications=item.get("specifications", {}),
                 description=item.get("description", ""),
-                warranty=item.get("warranty", "Custom Scope"),
+                warranty=item.get("warranty", "12 Months Best Before"),
                 highlights=item.get("highlights", []),
                 is_demo_data=True,
                 is_active=True,
@@ -421,7 +635,7 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
     total_res = await db.execute(select(func.count(Product.id)).where(Product.is_active.is_(True)))
     total_products = int(total_res.scalar_one() or 0)
     logger.info(
-        "Seed verification complete: %d newly added, %d total active Deific Digital solutions",
+        "Seed verification complete: %d newly added, %d total active SDZ Foods Products items",
         created_products,
         total_products,
     )

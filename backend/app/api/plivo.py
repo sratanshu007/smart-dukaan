@@ -248,7 +248,7 @@ async def plivo_dial_action(request: Request, db: AsyncSession = Depends(get_db)
         if status_low not in {"completed", "answered"}:
             # Automatically log high-priority callback when manager didn't pick up
             enq = CustomerEnquiry(
-                enquiry_code=f"DD-CB-{sess.id if sess else call_uuid[-6:]}-{int(datetime.now(timezone.utc).timestamp()) % 10000}",
+                enquiry_code=f"SDZ-CB-{sess.id if sess else call_uuid[-6:]}-{int(datetime.now(timezone.utc).timestamp()) % 10000}",
                 call_session_id=sess.id if sess else None,
                 customer_name="Caller (Missed Manager Transfer)",
                 phone_number=sess.caller_number if sess else caller,

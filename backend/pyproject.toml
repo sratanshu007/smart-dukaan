@@ -1,7 +1,7 @@
 [project]
-name = "deific-digital-voice-agent"
+name = "sdz-foods-voice-agent"
 version = "1.0.0"
-description = "Production AI Business Inquiry Voice Assistant for Deific Digital using Google Gemini Live API and Plivo Voice Streaming"
+description = "Production AI Customer Care & Order Booking Executive for SDZ Foods Products using Google Gemini Live API and Plivo Voice Streaming"
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]

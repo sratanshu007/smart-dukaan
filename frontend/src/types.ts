@@ -75,6 +75,16 @@ export interface CustomerEnquiry {
   current_workflow_tools?: string;
   customer_message?: string;
   lead_category?: string;
+  order_purpose?: string;
+  business_name?: string;
+  delivery_city?: string;
+  delivery_state?: string;
+  delivery_pincode?: string;
+  unit_price_inr?: number | null;
+  estimated_total_inr?: number | null;
+  estimated_total_formatted?: string | null;
+  complaint_details?: string;
+  order_reference?: string;
   project_application: string;
   delivery_location: string;
   additional_instructions: string;

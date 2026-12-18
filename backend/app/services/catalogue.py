@@ -13,48 +13,62 @@ from app.core.config import (
 from app.db.models import Product, StoreSetting
 
 CATEGORY_SYNONYMS: dict[str, str] = {
-    "android": "Mobile Applications",
-    "ios": "Mobile Applications",
-    "mobile app": "Mobile Applications",
-    "mobile application": "Mobile Applications",
-    "flutter": "Mobile Applications",
-    "react native": "Mobile Applications",
-    "app": "Mobile Applications",
-    "web app": "Web Applications",
-    "web application": "Web Applications",
-    "website": "Web Applications",
-    "portal": "Web Applications",
-    "saas": "Web Applications",
-    "ecommerce": "E-Commerce Platforms",
-    "e-commerce": "E-Commerce Platforms",
-    "online store": "E-Commerce Platforms",
-    "shop": "E-Commerce Platforms",
-    "crm": "Custom CRM & Dashboards",
-    "dashboard": "Custom CRM & Dashboards",
-    "admin panel": "Custom CRM & Dashboards",
-    "erp": "Custom Software",
-    "custom software": "Custom Software",
-    "software": "Custom Software",
-    "desktop": "Custom Software",
-    "whatsapp": "WhatsApp Automation",
-    "whatsapp automation": "WhatsApp Automation",
-    "whatsapp bot": "WhatsApp Automation",
-    "ai calling": "AI Calling & Voice Agents",
-    "voice agent": "AI Calling & Voice Agents",
-    "voice assistant": "AI Calling & Voice Agents",
-    "calling agent": "AI Calling & Voice Agents",
-    "chatbot": "AI Chatbots",
-    "chatbots": "AI Chatbots",
-    "bot": "AI Chatbots",
-    "lead": "Lead & CRM Automation",
-    "lead management": "Lead & CRM Automation",
-    "crm integration": "Lead & CRM Automation",
-    "follow up": "Lead & CRM Automation",
-    "invoice": "Invoice & Workflow Automation",
-    "billing": "Invoice & Workflow Automation",
-    "workflow": "Invoice & Workflow Automation",
-    "automation": "Invoice & Workflow Automation",
-    "api": "Invoice & Workflow Automation",
+    "spice": "Spices & Masalas",
+    "spices": "Spices & Masalas",
+    "masala": "Spices & Masalas",
+    "masale": "Spices & Masalas",
+    "haldi": "Spices & Masalas",
+    "turmeric": "Spices & Masalas",
+    "mirchi": "Spices & Masalas",
+    "chilli": "Spices & Masalas",
+    "dhania": "Spices & Masalas",
+    "coriander": "Spices & Masalas",
+    "jeera": "Spices & Masalas",
+    "cumin": "Spices & Masalas",
+    "garam masala": "Spices & Masalas",
+    "atta": "Atta & Flours",
+    "flour": "Atta & Flours",
+    "besan": "Atta & Flours",
+    "maida": "Atta & Flours",
+    "sooji": "Atta & Flours",
+    "rava": "Atta & Flours",
+    "rice": "Basmati & Daily Rice",
+    "chawal": "Basmati & Daily Rice",
+    "basmati": "Basmati & Daily Rice",
+    "sona masoori": "Basmati & Daily Rice",
+    "oil": "Cooking Oils & Ghee",
+    "tel": "Cooking Oils & Ghee",
+    "mustard oil": "Cooking Oils & Ghee",
+    "sarson": "Cooking Oils & Ghee",
+    "ghee": "Cooking Oils & Ghee",
+    "desi ghee": "Cooking Oils & Ghee",
+    "sunflower": "Cooking Oils & Ghee",
+    "dal": "Pulses & Dals",
+    "daal": "Pulses & Dals",
+    "pulses": "Pulses & Dals",
+    "toor": "Pulses & Dals",
+    "moong": "Pulses & Dals",
+    "chana": "Pulses & Dals",
+    "masoor": "Pulses & Dals",
+    "dry fruit": "Dry Fruits & Snacks",
+    "dry fruits": "Dry Fruits & Snacks",
+    "almond": "Dry Fruits & Snacks",
+    "badam": "Dry Fruits & Snacks",
+    "cashew": "Dry Fruits & Snacks",
+    "kaju": "Dry Fruits & Snacks",
+    "makhana": "Dry Fruits & Snacks",
+    "bhujia": "Dry Fruits & Snacks",
+    "namkeen": "Dry Fruits & Snacks",
+    "snack": "Dry Fruits & Snacks",
+    "snacks": "Dry Fruits & Snacks",
+    "tea": "Tea, Beverages & Honey",
+    "chai": "Tea, Beverages & Honey",
+    "honey": "Tea, Beverages & Honey",
+    "shahad": "Tea, Beverages & Honey",
+    "pickle": "Pickles, Papad & Instant Mixes",
+    "achar": "Pickles, Papad & Instant Mixes",
+    "papad": "Pickles, Papad & Instant Mixes",
+    "mix": "Pickles, Papad & Instant Mixes",
 }
 
 STOPWORDS = {
@@ -64,26 +78,35 @@ STOPWORDS = {
     "ko",
     "mein",
     "me",
+    "wala",
+    "wali",
     "chahiye",
     "batao",
     "bataiye",
     "hai",
     "hain",
     "kya",
-    "cost",
     "price",
-    "pricing",
-    "kitna",
+    "rate",
     "kitne",
-    "days",
-    "timeline",
-    "budget",
-    "want",
-    "need",
-    "build",
-    "make",
-    "create",
-    "business",
+    "kitna",
+    "milega",
+    "milegi",
+    "available",
+    "achha",
+    "best",
+    "good",
+    "ji",
+    "sir",
+    "mam",
+    "please",
+    "pack",
+    "packet",
+    "packets",
+    "pouch",
+    "bottle",
+    "jar",
+    "order",
     "for",
     "with",
     "and",
@@ -93,9 +116,6 @@ STOPWORDS = {
     "is",
     "on",
     "of",
-    "please",
-    "sir",
-    "mam",
 }
 
 
@@ -116,18 +136,25 @@ def format_inr(amount: Decimal | float | int) -> str:
 
 
 def serialize_product(p: Product, include_pricing: bool = True) -> dict[str, Any]:
+    in_stock_now = bool(p.in_stock and p.stock_quantity > 0)
     data: dict[str, Any] = {
         "id": p.id,
         "sku": p.sku,
         "name": p.name,
         "brand": p.brand,
+        "pack_size_and_packaging": p.model,
         "model": p.model,
         "category": p.category,
         "stock_quantity": p.stock_quantity,
-        "in_stock": p.in_stock and p.stock_quantity > 0,
-        "stock_status": "Available" if (p.in_stock and p.stock_quantity > 0) else "Unavailable",
+        "in_stock": in_stock_now,
+        "stock_status": (
+            f"Available ({p.stock_quantity} packs in catalog)"
+            if in_stock_now
+            else "Currently Out of Stock (Confirm availability with team)"
+        ),
         "specifications": p.specifications or {},
         "description": p.description,
+        "shelf_life": p.warranty,
         "warranty": p.warranty,
         "highlights": p.highlights or [],
         "is_demo_data": p.is_demo_data,
@@ -142,15 +169,11 @@ def serialize_product(p: Product, include_pricing: bool = True) -> dict[str, Any
                 "discount_percent": float(p.discount_percent),
                 "discount_label": p.discount_label,
                 "selling_price_inr": round(final_p, 2),
+                "approved_price_inr": round(final_p, 2),
                 "selling_price_formatted": format_inr(final_p),
                 "mrp_formatted": format_inr(mrp),
                 "savings_formatted": format_inr(savings) if savings >= 1 else "₹0",
             }
-        )
-    else:
-        data["pricing_policy"] = (
-            "The exact pricing and delivery timeline can only be confirmed after understanding "
-            "the customer's complete requirements."
         )
     return data
 
@@ -319,11 +342,6 @@ async def get_store_info_dict(db: AsyncSession) -> dict[str, Any]:
     )
     categories = sorted({c for c in cat_res.scalars().all() if c})
 
-    brand_res = await db.execute(
-        select(Product.brand).where(Product.is_active.is_(True)).distinct()
-    )
-    db_tracks = sorted({b for b in brand_res.scalars().all() if b})
-
     whatsapp_api_ready = bool(
         settings.whatsapp_access_token
         and settings.whatsapp_phone_number_id
@@ -340,21 +358,15 @@ async def get_store_info_dict(db: AsyncSession) -> dict[str, Any]:
             "official_whatsapp_number": settings.store_whatsapp_number or settings.owner_phone_number or "Not configured",
             "support_email": settings.store_support_email or "Not configured",
             "available_categories": categories,
-            "brands_dealt_in": settings.store_brands_dealt_in or ", ".join(db_tracks),
-            "core_offerings": settings.store_brands_dealt_in or ", ".join(db_tracks),
+            "brands_dealt_in": settings.store_brands_dealt_in,
             "delivery_availability": settings.store_delivery_availability,
             "payment_options": settings.store_payment_options,
             "business_info": settings.store_business_info,
-            "manager_available": False,
+            "manager_available": True,
             "whatsapp_integration_configured": whatsapp_api_ready,
-            "pricing_policy": (
-                "The exact pricing and delivery timeline can only be confirmed after "
-                "understanding complete requirements."
-            ),
+            "pricing_policy": "Explain pricing strictly from approved catalog prices; wholesale discounts require sales team confirmation.",
         }
 
-    configured_offerings = (setting.brands_dealt_in or "").strip()
-    offerings_summary = configured_offerings if configured_offerings else ", ".join(db_tracks)
     contact_num = (
         (setting.contact_number or "").strip()
         or settings.store_contact_number
@@ -381,16 +393,12 @@ async def get_store_info_dict(db: AsyncSession) -> dict[str, Any]:
         "official_whatsapp_number": wa_num or "Not configured",
         "support_email": setting.support_email or settings.store_support_email or "Not configured",
         "available_categories": categories,
-        "brands_dealt_in": offerings_summary or "Applications & Business Automation",
-        "core_offerings": offerings_summary or "Applications & Business Automation",
+        "brands_dealt_in": (setting.brands_dealt_in or "").strip() or settings.store_brands_dealt_in,
         "delivery_availability": (setting.delivery_availability or "").strip() or settings.store_delivery_availability,
         "payment_options": (setting.payment_options or "").strip() or settings.store_payment_options,
         "business_info": (setting.business_info or "").strip() or settings.store_business_info,
         "manager_name": setting.manager_name,
         "manager_available": bool(setting.manager_available and bool(setting.manager_phone)),
         "whatsapp_integration_configured": whatsapp_api_ready,
-        "pricing_policy": (
-            "The exact pricing and delivery timeline can only be confirmed after "
-            "understanding complete requirements."
-        ),
+        "pricing_policy": "Explain pricing strictly from approved catalog prices; wholesale discounts require sales team confirmation.",
     }

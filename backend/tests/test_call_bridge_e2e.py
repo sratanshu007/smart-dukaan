@@ -9,13 +9,13 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.db.base import AsyncSessionLocal
-from app.db.models import CallSession, CallTranscriptTurn, CustomerEnquiry, NotificationDelivery
+from app.db.models import CallbackRequest, CallSession, CallTranscriptTurn, CustomerEnquiry, NotificationDelivery
 from app.main import app
 from app.tools.store_tools import execute_gemini_tool
 
 
-class FakeGenuineLeadGeminiRunner:
-    """Simulates a Deific Digital genuine business inquiry call + end_call execution."""
+class FakeOrderGeminiRunner:
+    """Simulates a full SDZ Foods Products order booking phone call over Plivo WebSocket."""
 
     def __init__(self, model_name, voice_name, system_instruction, tool_ctx, callbacks) -> None:
         self.active_model = model_name
@@ -48,45 +48,41 @@ class FakeGenuineLeadGeminiRunner:
     async def _simulate_call(self) -> None:
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Hello! Thank you for calling Deific Digital. I am your AI Assistant. "
-            "Could you please tell me what kind of application you want to build or what type of automation you need for your business?"
+            "Namaste! SDZ Foods Products mein aapka swagat hai. "
+            "Main aapki customer care executive hoon. Batayein, main aapki kya sahayata kar sakti hoon?"
         )
         await self.callbacks.on_audio_24k(b"\x10\x02" * 1440)
         await self.callbacks.on_turn_complete()
 
         await asyncio.sleep(0.05)
-        await self.callbacks.on_input_transcript(
-            "We need a custom CRM web dashboard with WhatsApp automation for our leads."
-        )
+        await self.callbacks.on_input_transcript("Mujhe 4 packet SDZ Haldi Powder 500g order karna hai.")
 
-        found = await execute_gemini_tool(
-            "search_services",
-            {"query": "WhatsApp automation CRM"},
+        found = await execute_gemini_tool("search_products", {"query": "Haldi"}, self.tool_ctx)
+        await self.callbacks.on_tool_event("search_products", {"query": "Haldi"}, found)
+
+        tot = await execute_gemini_tool(
+            "calculate_order_total",
+            {"items": [{"product_name_or_sku": "SDZ-SPC-001", "quantity": 4}]},
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event(
-            "search_services",
-            {"query": "WhatsApp automation CRM"},
-            found,
-        )
+        await self.callbacks.on_tool_event("calculate_order_total", {"quantity": 4}, tot)
 
-        lead = await execute_gemini_tool(
-            "save_business_lead",
+        order = await execute_gemini_tool(
+            "create_customer_order",
             {
-                "customer_name": "Rahul Mehta",
-                "requirement_type": "Both",
-                "application_or_automation_details": "Custom CRM Dashboard & WhatsApp Automation",
-                "platform_target": "Web + WhatsApp Cloud API",
-                "business_problem": "Leads tracked manually on Excel cause missed follow-ups",
-                "expected_solution": "Auto-capture leads into CRM with WhatsApp notifications",
-                "important_features": "Pipeline, team assignment, automated reminders",
-                "requirement_summary": "Custom Web CRM with WhatsApp lead automation",
+                "customer_name": "Neha Joshi",
+                "product_name": "SDZ-SPC-001",
+                "quantity": 4,
+                "order_purpose": "personal",
+                "delivery_address": "18/4 Gomti Nagar",
+                "city": "Lucknow",
+                "state": "Uttar Pradesh",
+                "pincode": "226010",
                 "customer_confirmed": True,
-                "callback_requested": True,
             },
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event("save_business_lead", {"customer_name": "Rahul Mehta"}, lead)
+        await self.callbacks.on_tool_event("create_customer_order", {"customer_name": "Neha Joshi"}, order)
 
         # Simulate barge-in interruption
         await self.callbacks.on_audio_24k(b"\x20\x03" * 1440)
@@ -94,70 +90,78 @@ class FakeGenuineLeadGeminiRunner:
         await self.callbacks.on_interrupted()
 
         await self.callbacks.on_output_transcript(
-            "Thank you! I have noted your requirements. The Deific Digital team will contact you soon. Have a wonderful day!"
+            "Ji, maine aapki order details note kar li hain. SDZ Foods Products se judne ke liye aapka bahut-bahut dhanyavaad."
         )
         end_res = await execute_gemini_tool(
             "end_call",
-            {"call_classification": "genuine_lead", "reason": "Confirmed business lead captured"},
+            {"call_classification": "order", "reason": "Confirmed order booking logged"},
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event("end_call", {"call_classification": "genuine_lead"}, end_res)
+        await self.callbacks.on_tool_event("end_call", {"call_classification": "order"}, end_res)
         await self.callbacks.on_turn_complete()
 
 
-class FakeSpamGeminiRunner(FakeGenuineLeadGeminiRunner):
-    """Simulates a telemarketing spam call immediately rejected and terminated via end_call."""
+class FakeComplaintGeminiRunner(FakeOrderGeminiRunner):
+    """Simulates a customer complaint call handled empathetically and logged with urgent callback."""
 
     async def _simulate_call(self) -> None:
         await asyncio.sleep(0.05)
         await self.callbacks.on_output_transcript(
-            "Hello! Thank you for calling Deific Digital. I am your AI Assistant."
+            "Namaste! SDZ Foods Products mein aapka swagat hai."
         )
         await self.callbacks.on_audio_24k(b"\x10\x02" * 960)
         await self.callbacks.on_turn_complete()
 
-        await self.callbacks.on_input_transcript(
-            "Hi sir, we are calling from an insurance credit card promotional desk with an exclusive offer."
+        await self.callbacks.on_input_transcript("Mera pichhla order packet damaged aaya hai.")
+        cmp = await execute_gemini_tool(
+            "log_customer_complaint",
+            {
+                "customer_name": "Vikram Singh",
+                "order_reference": "SDZ-10001",
+                "complaint_details": "Outer oil bottle cap leaked in transit.",
+                "priority": "urgent",
+            },
+            self.tool_ctx,
         )
-        await self.callbacks.on_input_transcript("Please share your card details for activation.")
+        await self.callbacks.on_tool_event("log_customer_complaint", {"customer_name": "Vikram Singh"}, cmp)
         await self.callbacks.on_output_transcript(
-            "Thank you, but we are not interested at the moment. This is Deific Digital's business inquiry line."
+            "Ji, aapko hui pareshani ke liye humein khed hai. Main aapki complaint note kar rahi hoon, hamari team is par aapse jald contact karegi."
         )
         end_res = await execute_gemini_tool(
             "end_call",
-            {"call_classification": "telemarketing", "reason": "Promotional sales call"},
+            {"call_classification": "complaint", "reason": "Customer complaint logged"},
             self.tool_ctx,
         )
-        await self.callbacks.on_tool_event("end_call", {"call_classification": "telemarketing"}, end_res)
+        await self.callbacks.on_tool_event("end_call", {"call_classification": "complaint"}, end_res)
         await self.callbacks.on_turn_complete()
 
 
-def test_full_plivo_stream_websocket_lead_call_e2e(monkeypatch) -> None:
+def test_full_plivo_stream_websocket_order_call_e2e(monkeypatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test_gemini_key")
     monkeypatch.setenv("ALLOW_UNSIGNED_DEV_WEBHOOKS", "true")
     get_settings.cache_clear()
 
-    with patch("app.voice.call_bridge.GeminiLiveSessionRunner", FakeGenuineLeadGeminiRunner), patch(
+    with patch("app.voice.call_bridge.GeminiLiveSessionRunner", FakeOrderGeminiRunner), patch(
         "app.services.summary_service._generate_gemini_summary", return_value=None
     ):
         with TestClient(app) as client:
             ans = client.post(
                 "/api/plivo/answer",
-                data={"CallUUID": "e2e-call-dd-500", "From": "+919876543210", "To": "+912240011223"},
+                data={"CallUUID": "e2e-sdz-order-500", "From": "+919876543210", "To": "+912240011223"},
             )
             assert ans.status_code == 200
             assert "<Stream" in ans.text
 
             received_events: list[dict] = []
             with client.websocket_connect(
-                "/api/plivo/ws/stream?call_uuid=e2e-call-dd-500&caller=%2B919876543210"
+                "/api/plivo/ws/stream?call_uuid=e2e-sdz-order-500&caller=%2B919876543210"
             ) as ws:
                 ws.send_text(
                     json.dumps(
                         {
                             "event": "start",
                             "start": {
-                                "streamId": "e2e-stream-dd-500",
+                                "streamId": "e2e-sdz-stream",
                                 "mediaFormat": {"encoding": "audio/x-l16", "sampleRate": 16000},
                             },
                         }
@@ -170,8 +174,7 @@ def test_full_plivo_stream_websocket_lead_call_e2e(monkeypatch) -> None:
                 deadline = time.monotonic() + 2.5
                 while time.monotonic() < deadline:
                     try:
-                        raw = ws.receive_text()
-                        evt = json.loads(raw)
+                        evt = json.loads(ws.receive_text())
                         received_events.append(evt)
                         if evt.get("event") == "checkpoint":
                             ws.send_text(
@@ -181,7 +184,6 @@ def test_full_plivo_stream_websocket_lead_call_e2e(monkeypatch) -> None:
                     except Exception:
                         break
 
-                time.sleep(0.15)
                 try:
                     ws.send_text(json.dumps({"event": "stop"}))
                 except Exception:
@@ -195,13 +197,13 @@ def test_full_plivo_stream_websocket_lead_call_e2e(monkeypatch) -> None:
                 async with AsyncSessionLocal() as db:
                     sess = (
                         await db.execute(
-                            select(CallSession).where(CallSession.call_uuid == "e2e-call-dd-500")
+                            select(CallSession).where(CallSession.call_uuid == "e2e-sdz-order-500")
                         )
                     ).scalar_one()
                     assert sess.status == "completed"
-                    assert sess.call_classification == "genuine_lead"
+                    assert sess.call_classification == "order"
                     assert sess.ended_by_ai is True
-                    assert sess.tool_calls_count == 3
+                    assert sess.tool_calls_count == 4
                     assert sess.ai_summary
 
                     turns = list(
@@ -217,23 +219,24 @@ def test_full_plivo_stream_websocket_lead_call_e2e(monkeypatch) -> None:
                     )
                     assert len(turns) >= 4
 
-                    enq = (
+                    order = (
                         await db.execute(
                             select(CustomerEnquiry).where(
                                 CustomerEnquiry.call_session_id == sess.id
                             )
                         )
                     ).scalar_one()
-                    assert enq.customer_name == "Rahul Mehta"
-                    assert enq.enquiry_code.startswith("DD-")
-                    assert enq.requirement_type == "Both"
-                    assert enq.customer_confirmed is True
+                    assert order.customer_name == "Neha Joshi"
+                    assert order.enquiry_code.startswith("SDZ-")
+                    assert order.lead_category == "order"
+                    assert order.delivery_city == "Lucknow"
+                    assert float(order.estimated_total_inr) == 560.0
 
                     notifs = list(
                         (
                             await db.execute(
                                 select(NotificationDelivery).where(
-                                    NotificationDelivery.enquiry_id == enq.id
+                                    NotificationDelivery.enquiry_id == order.id
                                 )
                             )
                         )
@@ -248,24 +251,24 @@ def test_full_plivo_stream_websocket_lead_call_e2e(monkeypatch) -> None:
     get_settings.cache_clear()
 
 
-def test_spam_telemarketing_end_call_creates_no_junk_lead(monkeypatch) -> None:
+def test_complaint_call_logs_urgent_callback_e2e(monkeypatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test_gemini_key")
     monkeypatch.setenv("ALLOW_UNSIGNED_DEV_WEBHOOKS", "true")
     get_settings.cache_clear()
 
-    with patch("app.voice.call_bridge.GeminiLiveSessionRunner", FakeSpamGeminiRunner), patch(
+    with patch("app.voice.call_bridge.GeminiLiveSessionRunner", FakeComplaintGeminiRunner), patch(
         "app.services.summary_service._generate_gemini_summary", return_value=None
     ):
         with TestClient(app) as client:
             with client.websocket_connect(
-                "/api/plivo/ws/stream?call_uuid=e2e-spam-900&caller=%2B919800000001"
+                "/api/plivo/ws/stream?call_uuid=e2e-sdz-cmp-900&caller=%2B919800000002"
             ) as ws:
                 ws.send_text(
                     json.dumps(
                         {
                             "event": "start",
                             "start": {
-                                "streamId": "e2e-spam-stream",
+                                "streamId": "e2e-cmp-stream",
                                 "mediaFormat": {"encoding": "audio/x-l16", "sampleRate": 16000},
                             },
                         }
@@ -289,14 +292,14 @@ def test_spam_telemarketing_end_call_creates_no_junk_lead(monkeypatch) -> None:
 
             time.sleep(0.25)
 
-            async def _check_spam_db() -> None:
+            async def _check_cmp_db() -> None:
                 async with AsyncSessionLocal() as db:
                     sess = (
                         await db.execute(
-                            select(CallSession).where(CallSession.call_uuid == "e2e-spam-900")
+                            select(CallSession).where(CallSession.call_uuid == "e2e-sdz-cmp-900")
                         )
                     ).scalar_one()
-                    assert sess.call_classification == "telemarketing"
+                    assert sess.call_classification == "complaint"
                     assert sess.ended_by_ai is True
                     enq = (
                         await db.execute(
@@ -304,9 +307,18 @@ def test_spam_telemarketing_end_call_creates_no_junk_lead(monkeypatch) -> None:
                                 CustomerEnquiry.call_session_id == sess.id
                             )
                         )
-                    ).scalar_one_or_none()
-                    assert enq is None
+                    ).scalar_one()
+                    assert enq.lead_category == "complaint"
+                    assert enq.order_reference == "SDZ-10001"
+                    cb = (
+                        await db.execute(
+                            select(CallbackRequest).where(
+                                CallbackRequest.call_session_id == sess.id
+                            )
+                        )
+                    ).scalar_one()
+                    assert cb.priority == "urgent"
 
-            asyncio.run(_check_spam_db())
+            asyncio.run(_check_cmp_db())
 
     get_settings.cache_clear()

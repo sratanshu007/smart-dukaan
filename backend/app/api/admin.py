@@ -174,6 +174,16 @@ def _ser_enquiry(e: CustomerEnquiry) -> dict[str, Any]:
         "current_workflow_tools": e.current_workflow_tools,
         "customer_message": e.customer_message,
         "lead_category": e.lead_category,
+        "order_purpose": e.order_purpose,
+        "business_name": e.business_name,
+        "delivery_city": e.delivery_city,
+        "delivery_state": e.delivery_state,
+        "delivery_pincode": e.delivery_pincode,
+        "unit_price_inr": float(e.unit_price_inr) if e.unit_price_inr is not None else None,
+        "estimated_total_inr": float(e.estimated_total_inr) if e.estimated_total_inr is not None else None,
+        "estimated_total_formatted": format_inr(e.estimated_total_inr) if e.estimated_total_inr is not None else None,
+        "complaint_details": e.complaint_details,
+        "order_reference": e.order_reference,
         "project_application": e.project_application,
         "delivery_location": e.delivery_location,
         "additional_instructions": e.additional_instructions,
@@ -353,31 +363,31 @@ async def get_dashboard_overview(
         or 0
     )
 
-    spam_filtered_count = int(
+    orders_count = int(
         (
             await db.execute(
-                select(func.count(CallSession.id)).where(
-                    CallSession.call_classification.in_(["ivr_spam", "telemarketing", "time_wasting"])
+                select(func.count(CustomerEnquiry.id)).where(
+                    CustomerEnquiry.lead_category == "order"
                 )
             )
         ).scalar_one()
         or 0
     )
-    owner_msg_count = int(
+    wholesale_leads_count = int(
         (
             await db.execute(
                 select(func.count(CustomerEnquiry.id)).where(
-                    CustomerEnquiry.lead_category == "owner_message"
+                    CustomerEnquiry.lead_category == "wholesale_lead"
                 )
             )
         ).scalar_one()
         or 0
     )
-    qualified_leads_count = int(
+    complaints_count = int(
         (
             await db.execute(
                 select(func.count(CustomerEnquiry.id)).where(
-                    CustomerEnquiry.lead_category != "owner_message"
+                    CustomerEnquiry.lead_category == "complaint"
                 )
             )
         ).scalar_one()
@@ -406,10 +416,10 @@ async def get_dashboard_overview(
             "active_calls": active_calls_count,
             "completed_calls": completed_calls_count,
             "missed_calls": missed_calls_count,
-            "spam_filtered_calls": spam_filtered_count,
+            "orders_count": orders_count,
+            "wholesale_leads_count": wholesale_leads_count,
+            "complaints_count": complaints_count,
             "total_enquiries": enq_count,
-            "qualified_leads": qualified_leads_count,
-            "owner_messages": owner_msg_count,
             "pending_callbacks": cb_pending,
             "pending_notifications": notif_pending,
             "total_products": prod_count,
@@ -437,11 +447,7 @@ async def list_calls(
             )
         elif status == "completed":
             stmt = stmt.where(CallSession.status.in_(["completed", "transferred"]))
-        elif status == "spam_filtered":
-            stmt = stmt.where(
-                CallSession.call_classification.in_(["ivr_spam", "telemarketing", "time_wasting"])
-            )
-        elif status in {"genuine_lead", "owner_message", "ivr_spam", "telemarketing", "time_wasting"}:
+        elif status in {"order", "wholesale_lead", "complaint", "inquiry"}:
             stmt = stmt.where(CallSession.call_classification == status)
         else:
             stmt = stmt.where(CallSession.status == status)
@@ -600,25 +606,25 @@ async def send_test_notification(
     max_res = await db.execute(select(func.max(CustomerEnquiry.id)))
     next_num = 10001 + int(max_res.scalar_one() or 0)
     enq = CustomerEnquiry(
-        enquiry_code=f"DD-{next_num}",
-        customer_name="Diagnostic Test Lead",
+        enquiry_code=f"SDZ-{next_num}",
+        customer_name="Rahul Sharma (Test Order)",
         phone_number="+919999999999",
-        alternate_phone="+919888888888",
-        email="lead@example.com",
         whatsapp_number="+919999999999",
-        requirement_type="Both",
-        product_interested="Custom Web CRM & WhatsApp Lead Automation",
-        platform_target="Web Dashboard + WhatsApp Cloud API",
-        business_problem="Manual lead tracking on spreadsheets causing slow follow-ups",
-        expected_solution="Centralized CRM with instant WhatsApp alerts and auto-followup",
-        important_features="Lead pipeline, multi-user roles, WhatsApp notifications",
-        current_workflow_tools="Google Sheets & manual WhatsApp",
-        lead_category="business_lead",
-        project_application="Both",
-        specifications="Lead pipeline, multi-user roles, WhatsApp notifications",
-        requirement="Custom Web CRM + WhatsApp lead automation to replace manual spreadsheets",
-        ai_summary="Diagnostic test lead triggered from Deific Digital Admin Console.",
-        action_required="Deific Digital team verification test",
+        requirement_type="Order (Personal)",
+        order_purpose="personal",
+        product_interested="SDZ Pure Haldi (Turmeric) Powder 500g",
+        quantity=4,
+        quantity_text="4 packs (500g each)",
+        unit_price_inr=Decimal("140.00"),
+        estimated_total_inr=Decimal("560.00"),
+        delivery_location="12/45 Civil Lines",
+        delivery_city="Lucknow",
+        delivery_state="Uttar Pradesh",
+        delivery_pincode="226001",
+        lead_category="order",
+        requirement="4 packs SDZ Haldi Powder 500g -> Civil Lines, Lucknow",
+        ai_summary="Diagnostic test order request triggered from SDZ Foods Products Admin Console.",
+        action_required="SDZ Foods team: verify availability & confirm order",
         callback_requested=True,
         customer_confirmed=True,
         follow_up_required=True,
@@ -813,7 +819,7 @@ async def diagnostic_voice_stream(websocket: WebSocket) -> None:
         websocket=websocket,
         call_uuid=call_uuid,
         caller_number="Admin-Diagnostic",
-        called_number="Deific-Digital-Console",
+        called_number="SDZ-Foods-Console",
         is_diagnostic=True,
     )
     await bridge.run()

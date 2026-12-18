@@ -9,21 +9,21 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 ROOT_DIR = Path(__file__).resolve().parents[3]
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
-DEFAULT_STORE_NAME = "Deific Digital"
-DEFAULT_STORE_ADDRESS = "Available Pan-India & Remote (Update office address in Agency Settings)"
+DEFAULT_STORE_NAME = "SDZ Foods Products"
+DEFAULT_STORE_ADDRESS = "Available across India (Update office / factory address in Settings)"
 DEFAULT_STORE_SUPPORT_EMAIL = ""
 DEFAULT_DELIVERY_AVAILABILITY = (
-    "End-to-end delivery for Android/iOS mobile apps, web applications, e-commerce, CRMs, dashboards, "
-    "and business workflow automations (WhatsApp, AI calling, chatbots, lead & invoice automation)."
+    "Personal, retail, wholesale, and business orders accepted across India; "
+    "delivery timeline depends on your location and order availability and is confirmed by our team."
 )
 
 _LEGACY_STORE_NAME_RE = re.compile(
-    r"^\s*(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?|diffic[\s_-]*digital)"
+    r"^\s*(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?|(?:deific|diffic)[\s_-]*digital)"
     r"(?:\s*\([^)]*\))?(?:\s*[—-]?\s*ai\s+voice\s+(?:care|assistant))?\s*$",
     re.IGNORECASE,
 )
 _LEGACY_INLINE_BRAND_RE = re.compile(
-    r"(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?|diffic[\s_-]*digital)",
+    r"(?:smart[\s_-]*dukaan|shree\s+dm\s+electric(?:\s+company)?|(?:deific|diffic)[\s_-]*digital)",
     re.IGNORECASE,
 )
 _SHOP_PLACEHOLDER_RE = re.compile(r"\[(?:SHOP|COMPANY)\s*NAME\]", re.IGNORECASE)
@@ -45,6 +45,7 @@ def is_legacy_store_address(value: str | None) -> bool:
             "coca-cola chauraha",
             "cocacola chauraha",
             "kanpur",
+            "available pan-india & remote",
         )
     )
 
@@ -97,7 +98,7 @@ class Settings(BaseSettings):
 
     # App & Network
     app_name: str = Field(
-        default="Deific Digital — AI Voice Assistant", alias="APP_NAME"
+        default="SDZ Foods Products — AI Customer Care & Order Executive", alias="APP_NAME"
     )
     app_env: str = Field(default="development", alias="APP_ENV")
     host: str = Field(default="0.0.0.0", alias="HOST")
@@ -159,14 +160,14 @@ class Settings(BaseSettings):
     msg91_sender_id: str = Field(default="SMRTDU", alias="MSG91_SENDER_ID")
     plivo_sms_sender_id: str = Field(default="", alias="PLIVO_SMS_SENDER_ID")
 
-    # Company Defaults (Deific Digital — Apps & Business Automation)
-    store_name: str = Field(default="Deific Digital", alias="STORE_NAME")
+    # Company Defaults (SDZ Foods Products)
+    store_name: str = Field(default="SDZ Foods Products", alias="STORE_NAME")
     store_address: str = Field(
         default=DEFAULT_STORE_ADDRESS,
         alias="STORE_ADDRESS",
     )
     store_opening_hours: str = Field(
-        default="Monday to Saturday, 10:00 AM to 7:00 PM IST",
+        default="Monday to Saturday, 9:30 AM to 7:30 PM IST",
         alias="STORE_OPENING_HOURS",
     )
     store_support_email: str = Field(
@@ -176,9 +177,8 @@ class Settings(BaseSettings):
     store_whatsapp_number: str = Field(default="", alias="STORE_WHATSAPP_NUMBER")
     store_brands_dealt_in: str = Field(
         default=(
-            "Mobile Apps (Android & iOS), Web Applications, E-Commerce Platforms, "
-            "Custom Dashboards & CRMs, WhatsApp Automation, AI Voice Calling, "
-            "AI Chatbots, Lead Management, CRM Integrations, Invoice Automation"
+            "Whole & Ground Spices, Chakki Fresh Atta & Flours, Basmati & Daily Rice, "
+            "Cooking Oils & Pure Desi Ghee, Pulses & Dals, Dry Fruits & Snacks, Tea & Honey"
         ),
         alias="STORE_BRANDS_DEALT_IN",
     )
@@ -187,14 +187,13 @@ class Settings(BaseSettings):
         alias="STORE_DELIVERY_AVAILABILITY",
     )
     store_payment_options: str = Field(
-        default="Bank Transfer, UPI, and GST Invoicing (Exact pricing and terms shared after requirement review).",
+        default="Payment options and final order total are confirmed by the SDZ Foods Products team during order confirmation.",
         alias="STORE_PAYMENT_OPTIONS",
     )
     store_business_info: str = Field(
         default=(
-            "Deific Digital specializes in custom software applications (Android/iOS, Web, E-Commerce, "
-            "Dashboards, CRM) and business workflow automation (WhatsApp automation, AI calling, chatbots, "
-            "lead management, CRM integration, and invoice automation)."
+            "SDZ Foods Products provides quality packaged food products for personal, retail, wholesale, "
+            "and business requirements with dedicated customer support and order booking assistance."
         ),
         alias="STORE_BUSINESS_INFO",
     )
@@ -207,7 +206,7 @@ class Settings(BaseSettings):
     def _upgrade_legacy_app_name(cls, v: object) -> str:
         text = str(v or "").strip()
         if not text or _LEGACY_INLINE_BRAND_RE.search(text):
-            return f"{DEFAULT_STORE_NAME} — AI Voice Assistant"
+            return f"{DEFAULT_STORE_NAME} — AI Customer Care & Order Executive"
         return text
 
     @field_validator("store_name", mode="before")
@@ -224,7 +223,10 @@ class Settings(BaseSettings):
     @classmethod
     def _upgrade_legacy_email(cls, v: object) -> str:
         text = str(v or "").strip()
-        if text.lower() in {"support@smartdukaan.in", "support@shreedmelectric.in"}:
+        if text.lower() in {
+            "support@smartdukaan.in",
+            "support@shreedmelectric.in",
+        }:
             return DEFAULT_STORE_SUPPORT_EMAIL
         return text
 
@@ -232,11 +234,21 @@ class Settings(BaseSettings):
     @classmethod
     def _upgrade_legacy_capabilities(cls, v: object) -> str:
         text = str(v or "").strip()
-        if not text or any(b in text.lower() for b in ("havells", "polycab", "crompton", "finolex")):
+        low = text.lower()
+        if not text or any(
+            b in low
+            for b in (
+                "havells",
+                "polycab",
+                "crompton",
+                "finolex",
+                "mobile apps (android",
+                "whatsapp automation",
+            )
+        ):
             return (
-                "Mobile Apps (Android & iOS), Web Applications, E-Commerce Platforms, "
-                "Custom Dashboards & CRMs, WhatsApp Automation, AI Voice Calling, "
-                "AI Chatbots, Lead Management, CRM Integrations, Invoice Automation"
+                "Whole & Ground Spices, Chakki Fresh Atta & Flours, Basmati & Daily Rice, "
+                "Cooking Oils & Pure Desi Ghee, Pulses & Dals, Dry Fruits & Snacks, Tea & Honey"
             )
         return text
 
@@ -244,7 +256,10 @@ class Settings(BaseSettings):
     @classmethod
     def _upgrade_legacy_delivery(cls, v: object) -> str:
         text = str(v or "").strip()
-        if not text or "ncr/city" in text.lower() or "kanpur" in text.lower():
+        low = text.lower()
+        if not text or any(
+            m in low for m in ("ncr/city", "kanpur", "android/ios mobile apps", "workflow automations")
+        ):
             return DEFAULT_DELIVERY_AVAILABILITY
         return text
 
@@ -252,11 +267,13 @@ class Settings(BaseSettings):
     @classmethod
     def _upgrade_legacy_business_info(cls, v: object) -> str:
         text = str(v or "").strip()
-        if not text or "electrical goods supplier" in text.lower() or "diffic digital" in text.lower():
+        low = text.lower()
+        if not text or any(
+            m in low for m in ("electrical goods supplier", "diffic digital", "deific digital")
+        ):
             return (
-                "Deific Digital specializes in custom software applications (Android/iOS, Web, E-Commerce, "
-                "Dashboards, CRM) and business workflow automation (WhatsApp automation, AI calling, chatbots, "
-                "lead management, CRM integration, and invoice automation)."
+                "SDZ Foods Products provides quality packaged food products for personal, retail, wholesale, "
+                "and business requirements with dedicated customer support and order booking assistance."
             )
         return text
 

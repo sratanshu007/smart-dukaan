@@ -6,124 +6,155 @@ from sqlalchemy import inspect, select, text
 from app.core.config import get_settings
 import app.db.base as db_base
 from app.db.base import AsyncSessionLocal, init_db
-from app.db.models import CallbackRequest, CustomerEnquiry, NotificationDelivery, Product, StoreSetting
+from app.db.models import CallbackRequest, CustomerEnquiry, Product, StoreSetting
 from app.db.seed import LEGACY_ELECTRICAL_GREETING, LEGACY_ELECTRONICS_GREETING, ensure_seed_data
 from app.tools.store_tools import (
     ToolRuntimeContext,
+    calculate_order_total,
+    create_customer_order,
+    create_wholesale_enquiry,
     execute_gemini_tool,
     get_gemini_tool_declarations,
     get_store_information,
-    record_owner_message_and_callback,
-    save_business_lead,
+    log_customer_complaint,
     send_customer_whatsapp_summary,
 )
 from app.voice.prompts import build_smart_dukaan_system_instruction
 
 
-async def test_deific_digital_catalog_master_prompt_leads_and_owner_messages(monkeypatch) -> None:
+async def test_sdz_foods_catalog_prompt_orders_wholesale_and_complaints(monkeypatch) -> None:
     await init_db()
     async with AsyncSessionLocal() as db:
         await ensure_seed_data(db)
 
-        solutions = list(
+        products = list(
             (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
         )
-        assert len(solutions) >= 10
-        categories = {p.category for p in solutions}
+        assert len(products) >= 20
+        categories = {p.category for p in products}
         assert {
-            "Mobile Applications",
-            "Web Applications",
-            "Custom CRM & Dashboards",
-            "WhatsApp Automation",
-            "AI Calling & Voice Agents",
-            "Invoice & Workflow Automation",
+            "Spices & Masalas",
+            "Atta & Flours",
+            "Basmati & Daily Rice",
+            "Cooking Oils & Ghee",
+            "Pulses & Dals",
+            "Dry Fruits & Snacks",
         }.issubset(categories)
 
-        # Gemini search_services omits pricing and enforces Deific Digital scope policy
+        # Approved pricing & pack size retrieval
         search_res = await execute_gemini_tool(
-            "search_services",
-            {"query": "WhatsApp automation CRM"},
+            "search_products",
+            {"query": "Haldi Turmeric Powder"},
             ToolRuntimeContext(),
         )
         assert search_res["found"] is True
-        assert all("selling_price_inr" not in s for s in search_res["services"])
-        assert "exact pricing and delivery timeline" in search_res["policy"].lower()
+        assert any("Haldi" in p["name"] and p["approved_price_inr"] > 0 for p in search_res["products"])
+
+        det = await execute_gemini_tool(
+            "get_product_details",
+            {"product_name_or_sku": "SDZ-SPC-001"},
+            ToolRuntimeContext(),
+        )
+        assert det["found"] is True
+        assert det["product"]["approved_price_inr"] == 140.0
+
+        # Order total calculation works only for verified catalog items
+        tot_ok = await calculate_order_total(
+            db,
+            items=[
+                {"product_name_or_sku": "SDZ-SPC-001", "quantity": 3},
+                {"product_name_or_sku": "SDZ-ATT-001", "quantity": 2},
+            ],
+        )
+        assert tot_ok["verified_total_available"] is True
+        assert tot_ok["order_total_inr"] == 1220.0
+
+        tot_missing = await calculate_order_total(
+            db,
+            items=[{"product_name_or_sku": "NonExistent Spice Mix", "quantity": 2}],
+        )
+        assert tot_missing["verified_total_available"] is False
 
         info = await get_store_information(db)
-        assert info["company_name"] == "Deific Digital"
+        assert info["company_name"] == "SDZ Foods Products"
         assert info["opening_hours"]
-        assert info["core_offerings"]
 
-        # Master Prompt integrity checks (all key sections)
+        # Verify SDZ Foods Master Prompt content
         store = await db.get(StoreSetting, 1)
         prompt = build_smart_dukaan_system_instruction(store, caller_number="+919876543210")
         assert (
-            "Hello! Thank you for calling Deific Digital. I am your AI Assistant. "
-            "Could you please tell me what kind of application you want to build "
-            "or what type of automation you need for your business?"
+            "Namaste! SDZ Foods Products mein aapka swagat hai. "
+            "Main aapki customer care executive hoon. "
+            "Batayein, main aapki kya sahayata kar sakti hoon?"
         ) in prompt
-        assert "IVR and Recorded Calls" in prompt
-        assert "Telemarketing and Promotional Calls" in prompt
-        assert "Time-Wasting and Irrelevant Conversations" in prompt
-        assert "Of course, I understand. They are currently busy and unable to answer the call at the moment." in prompt
-        assert "The exact pricing and delivery timeline can only be confirmed after understanding your complete requirements." in prompt
+        assert "Ji, maine aapki order details note kar li hain. Hamari team order availability aur final confirmation ke liye aapse contact karegi." in prompt
+        assert "Ji, bulk order ke liye hamari sales team aapko special pricing aur available options ke baare mein guide karegi." in prompt
+        assert "Ji, aapko hui pareshani ke liye humein khed hai." in prompt
+        assert "Never collect OTP, passwords, PIN/CVV, or confidential banking information." in prompt
+        assert "SDZ Foods Products se judne ke liye aapka bahut-bahut dhanyavaad." in prompt
         assert "+919876543210" in prompt
-        assert "end_call" in prompt
 
-        # Save structured Deific Digital Lead (Section 11 Checklist)
+        # Section 4: Order Booking
         ctx = ToolRuntimeContext(caller_number="+919876543210")
-        lead = await save_business_lead(
+        ord_res = await create_customer_order(
             db,
             ctx=ctx,
-            customer_name="Ankit Verma",
+            customer_name="Amit Tiwari",
             phone_number="+919876543210",
-            alternate_phone="+919811112222",
-            email="ankit@vermaenterprise.in",
-            requirement_type="Both",
-            application_or_automation_details="Custom Web CRM & WhatsApp Lead Automation",
-            platform_target="Web Dashboard + WhatsApp Cloud API",
-            business_problem="Sales team loses incoming leads tracked in spreadsheets",
-            expected_solution="Centralized CRM with instant WhatsApp follow-up",
-            important_features="Lead assignment, auto-followup, daily reports",
-            current_workflow_tools="Google Sheets and manual WhatsApp",
-            requirement_summary="Custom Web CRM + WhatsApp automation for 15-person sales team",
+            product_name="SDZ-SPC-001",
+            quantity=5,
+            order_purpose="retail",
+            delivery_address="42/10 Ashok Nagar",
+            city="Kanpur",
+            state="Uttar Pradesh",
+            pincode="208012",
             customer_confirmed=True,
-            callback_requested=True,
         )
-        assert lead["saved"] is True
-        assert lead["lead_id"].startswith("DD-")
-        assert lead["customer_confirmed"] is True
-        assert lead["owner_notification_delivered"] is False
-        assert all(n["status"] == "pending" for n in lead["notifications"])
+        assert ord_res["saved"] is True
+        assert ord_res["order_request_id"].startswith("SDZ-")
+        assert ord_res["verified_total_inr"] == 700.0
+        assert all(n["status"] == "pending" for n in ord_res["notifications"])
 
-        # Section 7 Owner Message & Callback Flow
-        owner_msg = await record_owner_message_and_callback(
+        # Section 6: Wholesale Lead
+        ws_res = await create_wholesale_enquiry(
             db,
-            ctx=ToolRuntimeContext(caller_number="+919876543210"),
-            customer_name="Rohan Kapoor",
-            phone_number="+919876543210",
-            message="Please ask the Deific Digital founder to call me back regarding our enterprise AI calling project.",
-            priority="urgent",
+            ctx=ToolRuntimeContext(caller_number="+919876543211"),
+            business_name="Gupta Kirana Bhandar",
+            customer_name="Suresh Gupta",
+            phone_number="+919876543211",
+            product_requirement="Chakki Atta 10kg and Mustard Oil 5L",
+            approximate_quantity="50 sacks atta + 40 jars oil",
+            delivery_city="Lucknow",
         )
-        assert owner_msg["saved"] is True
-        assert owner_msg["lead_id"].startswith("DD-")
+        assert ws_res["saved"] is True
+        assert ws_res["wholesale_lead_id"].startswith("SDZ-")
 
-        cb_row = await db.get(CallbackRequest, owner_msg["callback_id"])
-        assert cb_row is not None
-        assert "enterprise AI calling" in cb_row.reason
+        # Section 7: Customer Complaint
+        cmp_res = await log_customer_complaint(
+            db,
+            ctx=ToolRuntimeContext(caller_number="+919876543212"),
+            customer_name="Priya Nair",
+            phone_number="+919876543212",
+            order_reference="SDZ-10001",
+            complaint_details="Outer carton seal was damaged on delivery.",
+        )
+        assert cmp_res["saved"] is True
+        cb = await db.get(CallbackRequest, cmp_res["callback_id"])
+        assert cb is not None
+        assert cb.priority == "urgent"
 
-        # Customer WhatsApp summary respects configured credentials truthfully
+        # WhatsApp summary truthful when credentials set & Meta returns 200
         monkeypatch.setenv("WHATSAPP_ACCESS_TOKEN", "test_wa_token")
         monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "1234567890")
         get_settings.cache_clear()
 
         class FakeResp:
             status_code = 200
-            content = b'{"messages":[{"id":"wamid.dd123"}]}'
+            content = b'{"messages":[{"id":"wamid.sdz123"}]}'
             text = content.decode()
 
             def json(self):
-                return {"messages": [{"id": "wamid.dd123"}]}
+                return {"messages": [{"id": "wamid.sdz123"}]}
 
         with patch("app.services.notifications.httpx.AsyncClient") as mock_client_cls:
             mock_client = AsyncMock()
@@ -135,44 +166,45 @@ async def test_deific_digital_catalog_master_prompt_leads_and_owner_messages(mon
                 db,
                 ctx=ctx,
                 whatsapp_number="+919876543210",
-                enquiry_code=lead["lead_id"],
+                enquiry_code=ord_res["order_request_id"],
             )
         get_settings.cache_clear()
         assert wa_sent["sent"] is True
-        assert wa_sent["provider_message_id"] == "wamid.dd123"
+        assert wa_sent["provider_message_id"] == "wamid.sdz123"
 
-        saved_lead = (
+        saved_order = (
             await db.execute(
-                select(CustomerEnquiry).where(CustomerEnquiry.enquiry_code == lead["lead_id"])
+                select(CustomerEnquiry).where(CustomerEnquiry.enquiry_code == ord_res["order_request_id"])
             )
         ).scalar_one()
-        assert saved_lead.email == "ankit@vermaenterprise.in"
-        assert saved_lead.alternate_phone == "+919811112222"
-        assert saved_lead.requirement_type == "Both"
+        assert saved_order.delivery_city == "Kanpur"
+        assert saved_order.delivery_pincode == "208012"
+        assert saved_order.order_purpose == "retail"
+        assert float(saved_order.estimated_total_inr) == 700.0
 
 
-async def test_legacy_brand_and_electrical_catalog_migration_to_deific_digital(monkeypatch) -> None:
+async def test_legacy_brands_and_catalogs_upgrade_cleanly_to_sdz_foods(monkeypatch) -> None:
     await init_db()
     async with AsyncSessionLocal() as db:
         db.add(
             StoreSetting(
                 id=1,
-                store_name="Shree DM Electric Company",
-                address="Coca-Cola Chauraha, Kanpur, Uttar Pradesh",
+                store_name="Deific Digital",
+                address="Available Pan-India & Remote",
                 greeting_text=LEGACY_ELECTRICAL_GREETING,
-                brands_dealt_in="Philips, Havells, Polycab, Crompton",
+                brands_dealt_in="Mobile Apps (Android & iOS), WhatsApp Automation",
             )
         )
         db.add(
             Product(
-                sku="SD-LED-001",
-                name="Legacy Electrical Panel",
-                brand="Philips",
-                model="18W",
-                category="LED Panel Lights",
-                price_inr=Decimal("650"),
-                final_price_inr=Decimal("550"),
-                stock_quantity=50,
+                sku="DD-APP-001",
+                name="Legacy Mobile App",
+                brand="Application",
+                model="Android",
+                category="Mobile Applications",
+                price_inr=Decimal("0"),
+                final_price_inr=Decimal("0"),
+                stock_quantity=1,
                 in_stock=True,
                 is_demo_data=True,
                 is_active=True,
@@ -184,32 +216,23 @@ async def test_legacy_brand_and_electrical_catalog_migration_to_deific_digital(m
 
         store = await db.get(StoreSetting, 1)
         assert store is not None
-        assert store.store_name == "Deific Digital"
-        assert "Thank you for calling [COMPANY NAME]" in store.greeting_text
-        assert "Mobile Apps" in store.brands_dealt_in
+        assert store.store_name == "SDZ Foods Products"
+        assert "SDZ" in store.brands_dealt_in or "Spices" in store.brands_dealt_in
+        assert "Main aapki customer care executive hoon" in store.greeting_text
 
-        old_led = (
-            await db.execute(select(Product).where(Product.sku == "SD-LED-001"))
+        old_dd = (
+            await db.execute(select(Product).where(Product.sku == "DD-APP-001"))
         ).scalar_one_or_none()
-        assert old_led is None
+        assert old_dd is None
 
-    # Verify legacy env variables upgrade to Deific Digital while custom names still work
-    monkeypatch.setenv("STORE_NAME", "Smart Dukaan")
-    monkeypatch.setenv("STORE_ADDRESS", "Sector 18, Noida")
-    get_settings.cache_clear()
-    assert get_settings().store_name == "Deific Digital"
+    for legacy_name in ("Smart Dukaan", "Shree DM Electric Company", "Diffic Digital", "Deific Digital"):
+        monkeypatch.setenv("STORE_NAME", legacy_name)
+        get_settings.cache_clear()
+        assert get_settings().store_name == "SDZ Foods Products"
 
-    monkeypatch.setenv("STORE_NAME", "Shree DM Electric Company")
+    monkeypatch.setenv("STORE_NAME", "Custom Food Mart")
     get_settings.cache_clear()
-    assert get_settings().store_name == "Deific Digital"
-
-    monkeypatch.setenv("STORE_NAME", "Diffic Digital")
-    get_settings.cache_clear()
-    assert get_settings().store_name == "Deific Digital"
-
-    monkeypatch.setenv("STORE_NAME", "Acme Automation Labs")
-    get_settings.cache_clear()
-    assert get_settings().store_name == "Acme Automation Labs"
+    assert get_settings().store_name == "Custom Food Mart"
     assert LEGACY_ELECTRONICS_GREETING
     get_settings.cache_clear()
 
@@ -217,30 +240,30 @@ async def test_legacy_brand_and_electrical_catalog_migration_to_deific_digital(m
 async def test_gemini_tool_declarations_and_additive_schema_upgrade() -> None:
     tools = get_gemini_tool_declarations()
     names = {fd.name for t in tools for fd in (t.function_declarations or [])}
-    assert names == {
+    assert {
         "get_company_information",
-        "search_services",
-        "save_business_lead",
-        "record_owner_message_and_callback",
+        "search_products",
+        "get_product_details",
+        "check_stock",
+        "calculate_order_total",
+        "create_customer_order",
+        "create_wholesale_enquiry",
+        "log_customer_complaint",
+        "request_manager_callback",
+        "transfer_to_manager",
         "send_customer_whatsapp_summary",
         "end_call",
-    }
+    } == names
 
     async with db_base.engine.begin() as conn:
         await conn.execute(
-            text(
-                "CREATE TABLE call_sessions (id INTEGER PRIMARY KEY, call_uuid VARCHAR(120) NOT NULL)"
-            )
+            text("CREATE TABLE call_sessions (id INTEGER PRIMARY KEY, call_uuid VARCHAR(120) NOT NULL)")
         )
         await conn.execute(
-            text(
-                "CREATE TABLE customer_enquiries (id INTEGER PRIMARY KEY, enquiry_code VARCHAR(24) NOT NULL)"
-            )
+            text("CREATE TABLE customer_enquiries (id INTEGER PRIMARY KEY, enquiry_code VARCHAR(24) NOT NULL)")
         )
         await conn.execute(
-            text(
-                "CREATE TABLE notification_deliveries (id INTEGER PRIMARY KEY, channel VARCHAR(24) NOT NULL)"
-            )
+            text("CREATE TABLE notification_deliveries (id INTEGER PRIMARY KEY, channel VARCHAR(24) NOT NULL)")
         )
 
     await init_db()
@@ -257,15 +280,14 @@ async def test_gemini_tool_declarations_and_additive_schema_upgrade() -> None:
         )
     assert {"call_classification", "ended_by_ai", "end_call_reason"}.issubset(cols_call)
     assert {
-        "alternate_phone",
-        "email",
-        "requirement_type",
-        "platform_target",
-        "business_problem",
-        "expected_solution",
-        "important_features",
-        "current_workflow_tools",
-        "customer_message",
-        "lead_category",
+        "order_purpose",
+        "business_name",
+        "delivery_city",
+        "delivery_state",
+        "delivery_pincode",
+        "unit_price_inr",
+        "estimated_total_inr",
+        "complaint_details",
+        "order_reference",
     }.issubset(cols_enq)
     assert "recipient_type" in cols_notif

@@ -24,7 +24,7 @@ SUPPORTED_LIVE_MODELS = [
 ]
 
 SUPPORTED_VOICES = [
-    {"name": "Kore", "style": "Warm, clear & polite female voice (Recommended for Deific Digital)"},
+    {"name": "Kore", "style": "Warm, clear & polite female voice (Recommended for SDZ Foods Products)"},
     {"name": "Aoede", "style": "Friendly, expressive & bright female voice"},
     {"name": "Zephyr", "style": "Soft, polite & helpful female voice"},
     {"name": "Leda", "style": "Crisp & articulate female voice"},
@@ -225,8 +225,8 @@ class GeminiLiveSessionRunner:
                         self._greeted = True
                         await self.send_text_prompt(
                             "A customer has just connected on the phone call. "
-                            "Immediately speak your exact CALL OPENING greeting word-for-word, "
-                            "starting cleanly with the company name shown in CALL OPENING."
+                            "Immediately speak your exact Opening greeting from Section 2 word-for-word "
+                            "in warm, natural Indian Hindi/Hinglish."
                         )
 
                     await self._receive_loop(session)

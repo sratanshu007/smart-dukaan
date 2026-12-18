@@ -1,4 +1,4 @@
-# Deific Digital — India Telephony, KYC & Production Go-Live Checklist
+# SDZ Foods Products — India Telephony, KYC & Production Go-Live Checklist
 
 This document details **verified external setup and regulatory requirements** needed to accept real incoming PSTN phone calls in India using Plivo + Google Gemini Live API + WhatsApp / DLT SMS.
 
@@ -28,7 +28,7 @@ Do **not** assume an existing personal Indian mobile number (+91 98xxxxxxxx) can
 
 4. **Mandatory Media Anchoring (Avoid Hangup Cause `4590`)**
    - TRAI regulations mandate that **both call legs and all voice media infrastructure stay physically inside India**.
-   - Host the Deific Digital FastAPI voice backend inside an **India cloud region** (e.g., AWS `ap-south-1` Mumbai, GCP `asia-south1` Mumbai, or Azure Central India).
+   - Host the SDZ Foods Products FastAPI voice backend inside an **India cloud region** (e.g., AWS `ap-south-1` Mumbai, GCP `asia-south1` Mumbai, or Azure Central India).
    - Bridging an Indian domestic call leg through a non-India server triggers Plivo hangup cause `4590` (`violates_media_anchoring`).
 
 ---
@@ -95,8 +95,8 @@ Before signing off production readiness:
 - [ ] `GEMINI_API_KEY` valid and `gemini-4-live` reachable in `/api/admin/status`.
 - [ ] Plivo India account KYC approved, Indian DID assigned, `PUBLIC_BASE_URL` serving HTTPS/WSS from an India server.
 - [ ] `MANAGER_PHONE_NUMBER` and `OWNER_PHONE_NUMBER` configured in E.164 (`+91...`).
-- [ ] Dial the Deific Digital Plivo number from a mobile phone:
-  1. AI answers immediately with the exact opening script (`Hello! Thank you for calling Deific Digital. I am your AI Assistant...`).
-  2. Ask *"I need WhatsApp automation and a custom CRM"* → AI qualifies requirements cleanly, never guesses price/timeline, confirms summary + name + contact, logs lead (`DD-10001+`) via `save_business_lead`, and triggers `end_call`.
-  3. Ask *"Can I talk to the owner?"* → AI confirms owner is busy, captures confirmed message + callback details via `record_owner_message_and_callback`, and triggers `end_call`.
-  4. Hang up → Call classification, transcript, AI summary, `DD-10001+` lead checklist, and owner notification status appear in the Deific Digital Admin Dashboard.
+- [ ] Dial the SDZ Foods Products Plivo number from a mobile phone:
+  1. AI answers immediately with the exact Hindi/Hinglish greeting (`"Namaste! SDZ Foods Products mein aapka swagat hai. Main aapki customer care executive hoon. Batayein, main aapki kya sahayata kar sakti hoon?"`).
+  2. Ask *"Haldi powder 500g ka kya rate hai?"* → AI calls `search_products`, shares approved packaging & price, and never invents unverified specs.
+  3. Order booking flow → Ask to place an order → AI collects product, quantity, purpose (personal/retail/wholesale/business), name, phone, address, city, state, PIN code, calculates verified total via `calculate_order_total`, logs order request (`SDZ-10001+`) via `create_customer_order`, and never falsely claims dispatch.
+  4. Test wholesale inquiry (`create_wholesale_enquiry`) & complaint handling (`log_customer_complaint`) → Order/lead/complaint & owner alert status appear immediately in the SDZ Foods Products Admin Dashboard.

@@ -73,9 +73,9 @@ export const EnquiriesPage: React.FC = () => {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Business Leads, Owner Messages & Alerts</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Orders, Wholesale Leads, Complaints & Alerts</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Internal Lead Checklist (Application / Automation / Owner Messages), callback queue, and WhatsApp / SMS owner alerts
+            Customer order bookings, bulk wholesale leads, support complaints, and WhatsApp / SMS owner notifications
           </p>
         </div>
 
@@ -100,13 +100,13 @@ export const EnquiriesPage: React.FC = () => {
           className={`btn btn-sm ${subTab === "enquiries" ? "btn-primary" : ""}`}
           onClick={() => setSubTab("enquiries")}
         >
-          Leads & Messages ({enquiries.length})
+          Orders, Leads & Complaints ({enquiries.length})
         </button>
         <button
           className={`btn btn-sm ${subTab === "callbacks" ? "btn-primary" : ""}`}
           onClick={() => setSubTab("callbacks")}
         >
-          Owner Callbacks ({callbacks.length})
+          Sales & Support Callbacks ({callbacks.length})
         </button>
         <button
           className={`btn btn-sm ${subTab === "notifications" ? "btn-primary" : ""}`}
@@ -122,130 +122,108 @@ export const EnquiriesPage: React.FC = () => {
             <table>
               <thead>
                 <tr>
-                  <th>Lead ID & Type</th>
+                  <th>Ref ID & Type</th>
                   <th>Customer & Contact</th>
-                  <th>App / Automation Checklist</th>
-                  <th>Problem, Solution & Message</th>
+                  <th>Order / Product & Total</th>
+                  <th>Delivery Address / Complaint</th>
                   <th>Confirmation & Alerts</th>
                   <th>Status</th>
                 </tr>
               </thead>
               <tbody>
                 {enquiries.length ? (
-                  enquiries.map((e) => (
-                    <tr key={e.id}>
-                      <td>
-                        <div style={{ fontWeight: 700 }}>{e.enquiry_code}</div>
-                        <span
-                          className={
-                            e.lead_category === "owner_message" || e.requirement_type === "Owner Message"
-                              ? "badge badge-teal"
-                              : "badge badge-info"
-                          }
-                          style={{ marginTop: 4 }}
-                        >
-                          {e.requirement_type || "Lead"}
-                        </span>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{e.customer_name || "Not provided"}</div>
-                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          Ph: {e.phone_number || "Not provided"}
-                        </div>
-                        {e.alternate_phone && (
+                  enquiries.map((e) => {
+                    const addrParts = [
+                      e.delivery_location,
+                      e.delivery_city,
+                      e.delivery_state,
+                      e.delivery_pincode,
+                    ].filter(Boolean);
+                    return (
+                      <tr key={e.id}>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{e.enquiry_code}</div>
+                          <span className={statusBadge(e.lead_category || "order")} style={{ marginTop: 4 }}>
+                            {e.requirement_type || e.lead_category || "Order"}
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{e.customer_name || "Customer"}</div>
+                          <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                            Ph: {e.phone_number || "Not provided"}
+                          </div>
+                          {e.business_name && (
+                            <div style={{ fontSize: 12, color: "var(--brand-teal)" }}>
+                              Biz: {e.business_name}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ maxWidth: 260 }}>
+                          <div style={{ fontWeight: 600 }}>{e.product_interested || "Food Product"}</div>
                           <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                            Alt: {e.alternate_phone}
+                            Qty: {e.quantity_text || e.quantity}
+                            {e.order_purpose ? ` · ${e.order_purpose}` : ""}
                           </div>
-                        )}
-                        {e.email && (
-                          <div style={{ fontSize: 12, color: "var(--brand-teal)" }}>
-                            {e.email}
+                          {e.estimated_total_formatted && (
+                            <div style={{ fontSize: 12.5, fontWeight: 700, color: "#15803d", marginTop: 2 }}>
+                              Catalog Total: {e.estimated_total_formatted}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ maxWidth: 280 }}>
+                          {e.complaint_details && (
+                            <div style={{ fontSize: 12.5, fontWeight: 600, color: "#b91c1c" }}>
+                              Complaint: {e.complaint_details}
+                              {e.order_reference ? ` (Order: ${e.order_reference})` : ""}
+                            </div>
+                          )}
+                          {addrParts.length > 0 && (
+                            <div style={{ fontSize: 12.5, marginTop: 2 }}>
+                              <strong>Delivery:</strong> {addrParts.join(", ")}
+                            </div>
+                          )}
+                          {!e.complaint_details && addrParts.length === 0 && (
+                            <div style={{ fontSize: 12.5 }}>{e.ai_summary || e.requirement}</div>
+                          )}
+                          <div style={{ fontSize: 12, color: "var(--brand-orange)", marginTop: 4 }}>
+                            Action: {e.action_required}
                           </div>
-                        )}
-                      </td>
-                      <td style={{ maxWidth: 260 }}>
-                        <div style={{ fontWeight: 600 }}>{e.product_interested || "General Inquiry"}</div>
-                        {e.platform_target && (
-                          <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
-                            Platform/Tools: {e.platform_target}
-                          </div>
-                        )}
-                        {(e.important_features || e.specifications) && (
-                          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                            Features: {e.important_features || e.specifications}
-                          </div>
-                        )}
-                        {e.current_workflow_tools && (
-                          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                            Current Workflow: {e.current_workflow_tools}
-                          </div>
-                        )}
-                      </td>
-                      <td style={{ maxWidth: 280 }}>
-                        {e.customer_message && (
-                          <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--brand-teal)" }}>
-                            Message for Owner: "{e.customer_message}"
-                          </div>
-                        )}
-                        {e.business_problem && (
-                          <div style={{ fontSize: 12, marginTop: 2 }}>
-                            <strong>Problem:</strong> {e.business_problem}
-                          </div>
-                        )}
-                        {e.expected_solution && (
-                          <div style={{ fontSize: 12, marginTop: 2 }}>
-                            <strong>Expected:</strong> {e.expected_solution}
-                          </div>
-                        )}
-                        {!e.business_problem && !e.expected_solution && !e.customer_message && (
-                          <div style={{ fontSize: 12.5 }}>{e.ai_summary || e.requirement}</div>
-                        )}
-                        {e.additional_instructions && (
-                          <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                            Notes: {e.additional_instructions}
-                          </div>
-                        )}
-                        <div style={{ fontSize: 12, color: "var(--brand-orange)", marginTop: 4 }}>
-                          Action: {e.action_required}
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                          <span className={e.customer_confirmed ? "badge badge-success" : "badge badge-warning"}>
-                            Confirmed: {e.customer_confirmed ? "Yes" : "No"}
-                          </span>
-                          <span className={e.callback_requested ? "badge badge-teal" : "badge badge-muted"}>
-                            Callback: {e.callback_requested ? "Yes" : "No"}
-                          </span>
-                          {(e.notifications || []).map((n) => (
-                            <span key={n.id} className={statusBadge(n.status)} title={n.last_error || ""}>
-                              {n.recipient_type === "customer" ? "cust-" : ""}
-                              {n.channel}: {n.status}
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                            <span className={e.customer_confirmed ? "badge badge-success" : "badge badge-warning"}>
+                              Confirmed: {e.customer_confirmed ? "Yes" : "No"}
                             </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        <select
-                          className="select"
-                          style={{ width: 150, padding: "5px 8px", fontSize: 12.5 }}
-                          value={e.status}
-                          onChange={(ev) => updateEnquiryStatus(e.id, ev.target.value)}
-                        >
-                          <option value="new">New</option>
-                          <option value="callback_pending">Callback Pending</option>
-                          <option value="contacted">Contacted</option>
-                          <option value="qualified">Qualified</option>
-                          <option value="converted">Converted</option>
-                          <option value="closed">Closed</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))
+                            {(e.notifications || []).map((n) => (
+                              <span key={n.id} className={statusBadge(n.status)} title={n.last_error || ""}>
+                                {n.recipient_type === "customer" ? "cust-" : ""}
+                                {n.channel}: {n.status}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td>
+                          <select
+                            className="select"
+                            style={{ width: 155, padding: "5px 8px", fontSize: 12.5 }}
+                            value={e.status}
+                            onChange={(ev) => updateEnquiryStatus(e.id, ev.target.value)}
+                          >
+                            <option value="new">New (Pending Confirm)</option>
+                            <option value="callback_pending">Callback Pending</option>
+                            <option value="confirmed">Team Confirmed</option>
+                            <option value="contacted">Contacted</option>
+                            <option value="converted">Dispatched / Closed</option>
+                            <option value="closed">Resolved</option>
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
                     <td colSpan={6} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                      No leads or owner messages yet.
+                      No customer orders, wholesale leads, or complaints recorded yet.
                     </td>
                   </tr>
                 )}
@@ -261,8 +239,8 @@ export const EnquiriesPage: React.FC = () => {
             <table>
               <thead>
                 <tr>
-                  <th>Caller</th>
-                  <th>Message / Reason</th>
+                  <th>Customer / Business</th>
+                  <th>Reason / Details</th>
                   <th>Priority</th>
                   <th>Routing</th>
                   <th>Status</th>
@@ -295,8 +273,8 @@ export const EnquiriesPage: React.FC = () => {
                       </td>
                       <td style={{ fontSize: 12.5 }}>
                         {cb.transfer_attempted
-                          ? `Transfer (${cb.transfer_result || "attempted"})`
-                          : "Owner Message / Callback"}
+                          ? `Yes (${cb.transfer_result || "attempted"})`
+                          : "Team Callback Request"}
                       </td>
                       <td>
                         <select
@@ -316,7 +294,7 @@ export const EnquiriesPage: React.FC = () => {
                 ) : (
                   <tr>
                     <td colSpan={5} style={{ textAlign: "center", padding: 32, color: "var(--text-muted)" }}>
-                      No owner callback requests queued.
+                      No team callbacks or escalations queued.
                     </td>
                   </tr>
                 )}

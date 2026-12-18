@@ -239,7 +239,7 @@ class PlivoGeminiCallBridge:
             return {
                 "status": "unavailable",
                 "transferred": False,
-                "message": "Live transfer is unavailable. Strictly follow Section 7 Message Taking Flow via record_owner_message_and_callback.",
+                "message": "Live transfer is unavailable right now. Record customer details via request_manager_callback or log_customer_complaint and inform them politely.",
             }
 
         self._transfer_requested = True
@@ -252,7 +252,7 @@ class PlivoGeminiCallBridge:
             "transferred": True,
             "target_manager": manager_phone,
             "instruction": (
-                "Politely tell the caller you are connecting them now."
+                "Politely tell the customer in Hindi/Hinglish: 'Ji, main aapki call hamari senior team se connect kar rahi hoon, kripya line par rahein.'"
             ),
         }
 
@@ -261,11 +261,10 @@ class PlivoGeminiCallBridge:
     ) -> dict[str, Any]:
         """Mark call classification and gracefully terminate the Plivo call after closing audio plays."""
         allowed = {
-            "genuine_lead",
-            "owner_message",
-            "ivr_spam",
-            "telemarketing",
-            "time_wasting",
+            "order",
+            "wholesale_lead",
+            "complaint",
+            "inquiry",
             "caller_ended",
             "ai_completed",
         }
@@ -356,14 +355,14 @@ class PlivoGeminiCallBridge:
             # Record failed transfer callback & notify owner immediately
             async with AsyncSessionLocal() as db:
                 enq = CustomerEnquiry(
-                    enquiry_code=f"DD-TR-{self.call_session_id or 0}-{int(time.time()) % 10000}",
+                    enquiry_code=f"SDZ-TR-{self.call_session_id or 0}-{int(time.time()) % 10000}",
                     call_session_id=self.call_session_id,
                     customer_name="Caller (Transfer Failed)",
                     phone_number=self.caller_number,
-                    product_interested="Human Team / Quotation Executive Escalation",
+                    product_interested="SDZ Foods Senior Team Escalation",
                     requirement=f"{reason}. {summary}".strip(),
                     ai_summary=f"Live transfer to {manager_phone} failed: {result.get('error')}",
-                    action_required="Urgent team / quotation executive callback required",
+                    action_required="Urgent SDZ Foods customer callback required",
                     callback_requested=True,
                     follow_up_required=True,
                     status="callback_pending",
@@ -415,8 +414,8 @@ class PlivoGeminiCallBridge:
                     self._last_silence_prompt_at = now
                     if self.gemini:
                         await self.gemini.send_text_prompt(
-                            "Customer has been quiet for 18 seconds. Gently ask once in their preferred language "
-                            "if they are still on the line and how Deific Digital can assist with their application or automation need."
+                            "Customer has been quiet for 18 seconds. Gently ask once in warm Hindi/Hinglish "
+                            "if they are still on the line and how SDZ Foods Products can help them."
                         )
         except asyncio.CancelledError:
             pass
