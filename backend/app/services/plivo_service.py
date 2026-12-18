@@ -18,17 +18,31 @@ def build_answer_stream_xml(
     gemini_ready: bool = True,
     manager_phone: str = "",
     store_name: str | None = None,
+    direction: str = "inbound",
+    outbound_call_id: int | None = None,
 ) -> str:
     """
-    Build Plivo XML for incoming calls.
+    Build Plivo XML for incoming or answered outgoing calls.
     Connects Plivo bidirectional audio WebSocket to our FastAPI voice engine,
     with safe non-silent fallback if Gemini credentials are missing.
     """
     settings = get_settings()
     effective_store = resolve_store_name(store_name, settings.store_name)
+    is_outbound = (direction or "inbound").lower() == "outbound"
     response = plivo.xml.ResponseElement()
 
     if not gemini_ready:
+        if is_outbound:
+            response.add(
+                plivo.xml.SpeakElement(
+                    f"Namaste! Yeh {effective_store} ki taraf se call hai. "
+                    "Hamara AI voice system abhi maintenance par hai. Kripya kuch samay baad baat karein. Dhanyavaad.",
+                    language="en-IN",
+                )
+            )
+            response.add(plivo.xml.HangupElement())
+            return response.to_string()
+
         response.add(
             plivo.xml.SpeakElement(
                 f"Namaste! {effective_store} mein aapka swagat hai. "
@@ -62,13 +76,15 @@ def build_answer_stream_xml(
             response.add(plivo.xml.HangupElement())
         return response.to_string()
 
-    query = urlencode(
-        {
-            "call_uuid": call_uuid,
-            "caller": from_number or "Unknown",
-            "called": to_number or settings.plivo_phone_number or "",
-        }
-    )
+    query_dict: dict[str, Any] = {
+        "call_uuid": call_uuid,
+        "caller": from_number or "Unknown",
+        "called": to_number or settings.plivo_phone_number or "",
+        "direction": "outbound" if is_outbound else "inbound",
+    }
+    if outbound_call_id is not None:
+        query_dict["outbound_call_id"] = outbound_call_id
+    query = urlencode(query_dict)
     ws_url = f"{settings.ws_public_base_url}/api/plivo/ws/stream?{query}"
     status_cb = f"{settings.normalized_public_base_url}/api/plivo/stream-status?{urlencode({'call_uuid': call_uuid})}"
 
@@ -184,6 +200,101 @@ async def transfer_live_call(call_uuid: str, manager_phone: str) -> dict[str, An
         }
 
 
+async def initiate_plivo_outbound_call(
+    to_number: str,
+    outbound_call_id: int,
+    ring_timeout: int = 45,
+    time_limit: int = 900,
+) -> dict[str, Any]:
+    """
+    Place a real PSTN outbound call via Plivo REST API and connect the answered callee
+    to our bidirectional Gemini Live WebSocket engine via /api/plivo/outbound-answer.
+    """
+    settings = get_settings()
+    if not settings.plivo_auth_id or not settings.plivo_auth_token:
+        return {
+            "initiated": False,
+            "error": "PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN are required for outgoing calls.",
+        }
+    from_number = normalize_indian_phone(settings.plivo_phone_number, with_plus=True)
+    if not from_number:
+        return {
+            "initiated": False,
+            "error": "PLIVO_PHONE_NUMBER (KYC-approved Plivo Indian number) is not configured.",
+        }
+    target = normalize_indian_phone(to_number, with_plus=True)
+    if not target:
+        return {
+            "initiated": False,
+            "error": "Valid destination phone number is required (e.g. +9198XXXXXXXX or 10-digit mobile).",
+        }
+    if target == from_number:
+        return {
+            "initiated": False,
+            "error": "Destination number cannot be the same as PLIVO_PHONE_NUMBER.",
+        }
+
+    public_base = settings.normalized_public_base_url
+    if not public_base.startswith("https://") and not (
+        settings.allow_unsigned_dev_webhooks and not settings.is_production
+    ):
+        return {
+            "initiated": False,
+            "error": (
+                "PUBLIC_BASE_URL must be a public https:// URL (e.g. Render domain or ngrok) "
+                "so Plivo can reach /api/plivo/outbound-answer and wss:// audio stream."
+            ),
+        }
+
+    qs = urlencode({"outbound_call_id": outbound_call_id})
+    answer_url = f"{public_base}/api/plivo/outbound-answer?{qs}"
+    ring_url = f"{public_base}/api/plivo/ring?{qs}"
+    hangup_url = f"{public_base}/api/plivo/hangup?{qs}"
+
+    try:
+        client = plivo.RestClient(settings.plivo_auth_id, settings.plivo_auth_token)
+        res = await asyncio.to_thread(
+            client.calls.create,
+            from_=from_number,
+            to_=target,
+            answer_url=answer_url,
+            answer_method="POST",
+            ring_url=ring_url,
+            ring_method="POST",
+            hangup_url=hangup_url,
+            hangup_method="POST",
+            fallback_url=hangup_url,
+            fallback_method="POST",
+            ring_timeout=max(15, min(int(ring_timeout), 120)),
+            time_limit=max(60, min(int(time_limit), 3600)),
+        )
+        req_uuid: str | None = None
+        if isinstance(res, dict):
+            val = res.get("request_uuid")
+            req_uuid = val[0] if isinstance(val, list) and val else (str(val) if val else None)
+        else:
+            val = getattr(res, "request_uuid", None)
+            if not val and hasattr(res, "__dict__"):
+                val = res.__dict__.get("request_uuid")
+            req_uuid = val[0] if isinstance(val, list) and val else (str(val) if val else None)
+        return {
+            "initiated": True,
+            "request_uuid": req_uuid,
+            "from_number": from_number,
+            "to_number": target,
+            "answer_url": answer_url,
+            "plivo_response": str(res),
+        }
+    except Exception as exc:
+        logger.error("Plivo outbound call create failed to=%s: %s", target, exc)
+        return {
+            "initiated": False,
+            "from_number": from_number,
+            "to_number": target,
+            "error": str(exc),
+        }
+
+
 async def hangup_live_call(call_uuid: str) -> dict[str, Any]:
     """Terminate an active Plivo PSTN call via REST API after AI executes [END_CALL]."""
     settings = get_settings()
@@ -228,6 +339,13 @@ def evaluate_india_compliance_readiness() -> dict[str, Any]:
         "https_webhook_url_ready": is_https_public,
         "public_base_url": settings.normalized_public_base_url,
         "signature_verification_enforced": not settings.allow_unsigned_dev_webhooks,
+        "outbound_ready": bool(
+            settings.plivo_auth_id
+            and settings.plivo_auth_token
+            and num
+            and is_https_public
+            and settings.gemini_api_key
+        ),
         "number_series_warning": number_series_warning,
         "india_requirements": [
             {
@@ -240,6 +358,12 @@ def evaluate_india_compliance_readiness() -> dict[str, Any]:
                 "code": "INDIA_KYC_DOCS",
                 "title": "Indian Business KYC Approved",
                 "detail": "Requires GST REG-06, MCA Certificate of Incorporation (CIN), or MSME Udyam Certificate + signed & stamped authorization letter. Existing personal mobile SIMs cannot be directly attached.",
+                "requires_manual_verification": True,
+            },
+            {
+                "code": "OUTBOUND_CALLER_ID_TRAI",
+                "title": "Outgoing Calls: Verified Plivo DID & Customer Consent / DND",
+                "detail": "Outgoing calls dial from your approved Plivo Indian number (PLIVO_PHONE_NUMBER) for order confirmations & requested callbacks. Promotional cold calling in India requires TRAI 140-series registration and DND consent.",
                 "requires_manual_verification": True,
             },
             {

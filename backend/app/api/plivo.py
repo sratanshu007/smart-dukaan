@@ -84,6 +84,31 @@ async def _record_webhook_once(
     return True
 
 
+async def _find_call_session(
+    db: AsyncSession,
+    call_uuid: str = "",
+    request_uuid: str = "",
+    outbound_call_id_raw: str | None = None,
+) -> CallSession | None:
+    if outbound_call_id_raw and str(outbound_call_id_raw).isdigit():
+        sess = await db.get(CallSession, int(outbound_call_id_raw))
+        if sess is not None:
+            return sess
+    if call_uuid:
+        res = await db.execute(select(CallSession).where(CallSession.call_uuid == call_uuid))
+        sess = res.scalar_one_or_none()
+        if sess is not None:
+            return sess
+    if request_uuid:
+        res = await db.execute(
+            select(CallSession).where(CallSession.plivo_request_uuid == request_uuid)
+        )
+        sess = res.scalar_one_or_none()
+        if sess is not None:
+            return sess
+    return None
+
+
 @router.api_route("/answer", methods=["GET", "POST"])
 async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
     params, post_params = await _parse_plivo_params(request)
@@ -110,6 +135,7 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
                     call_uuid=call_uuid,
                     caller_number=from_num,
                     called_number=to_num,
+                    customer_phone=from_num,
                     direction="inbound",
                     status="ringing",
                     gemini_model_used=store.gemini_model if store else settings.gemini_live_model,
@@ -118,7 +144,12 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
             await db.commit()
             await state_store.publish_event(
                 "call_ringing",
-                {"call_uuid": call_uuid, "caller_number": from_num, "called_number": to_num},
+                {
+                    "call_uuid": call_uuid,
+                    "caller_number": from_num,
+                    "called_number": to_num,
+                    "direction": "inbound",
+                },
             )
 
     store = await db.get(StoreSetting, 1)
@@ -135,6 +166,112 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
         store_name=resolve_store_name(
             store.store_name if store else None, settings.store_name
         ),
+        direction="inbound",
+    )
+    return Response(content=xml_body, media_type="application/xml")
+
+
+@router.api_route("/ring", methods=["GET", "POST"])
+async def plivo_outbound_ring_webhook(request: Request, db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+    params, post_params = await _parse_plivo_params(request)
+    is_valid, reason = verify_plivo_webhook(
+        request, post_params if request.method.upper() == "POST" else None
+    )
+    if not is_valid:
+        raise HTTPException(status_code=403, detail=f"Invalid Plivo signature: {reason}")
+
+    call_uuid = params.get("CallUUID") or ""
+    request_uuid = params.get("RequestUUID") or ""
+    outbound_call_id = params.get("outbound_call_id") or request.query_params.get("outbound_call_id")
+    sess = await _find_call_session(db, call_uuid, request_uuid, outbound_call_id)
+    if sess is not None:
+        if call_uuid and sess.call_uuid != call_uuid:
+            conflict = (
+                await db.execute(select(CallSession).where(CallSession.call_uuid == call_uuid))
+            ).scalar_one_or_none()
+            if conflict is None:
+                sess.call_uuid = call_uuid
+        if request_uuid and not sess.plivo_request_uuid:
+            sess.plivo_request_uuid = request_uuid
+        if sess.status in {"initiating", "ringing"}:
+            sess.status = "ringing"
+        await db.commit()
+        await state_store.publish_event(
+            "call_ringing",
+            {
+                "call_session_id": sess.id,
+                "call_uuid": sess.call_uuid,
+                "customer_phone": sess.customer_phone,
+                "direction": sess.direction,
+            },
+        )
+    return {"status": "ok"}
+
+
+@router.api_route("/outbound-answer", methods=["GET", "POST"])
+async def plivo_outbound_answer_webhook(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
+    params, post_params = await _parse_plivo_params(request)
+    is_valid, reason = verify_plivo_webhook(
+        request, post_params if request.method.upper() == "POST" else None
+    )
+    if not is_valid:
+        logger.warning("Rejected Plivo /outbound-answer webhook: %s", reason)
+        raise HTTPException(status_code=403, detail=f"Invalid Plivo signature: {reason}")
+
+    settings = get_settings()
+    call_uuid = params.get("CallUUID") or f"out-{int(datetime.now(timezone.utc).timestamp())}"
+    request_uuid = params.get("RequestUUID") or ""
+    outbound_call_id = params.get("outbound_call_id") or request.query_params.get("outbound_call_id")
+    from_num = normalize_indian_phone(params.get("From")) or params.get("From", settings.plivo_phone_number)
+    to_num = normalize_indian_phone(params.get("To")) or params.get("To", "")
+
+    event_key = f"outbound_answer:{call_uuid}"
+    await _record_webhook_once(db, event_key, "/api/plivo/outbound-answer", call_uuid, params)
+
+    store = await db.get(StoreSetting, 1)
+    sess = await _find_call_session(db, call_uuid, request_uuid, outbound_call_id)
+    if sess is None:
+        sess = CallSession(
+            call_uuid=call_uuid,
+            plivo_request_uuid=request_uuid or None,
+            caller_number=from_num or settings.plivo_phone_number or "SDZ Foods",
+            called_number=to_num or "Unknown",
+            customer_phone=to_num or "Unknown",
+            direction="outbound",
+            status="in_progress",
+            answered_at=datetime.now(timezone.utc),
+            gemini_model_used=store.gemini_model if store else settings.gemini_live_model,
+        )
+        db.add(sess)
+        await db.commit()
+        await db.refresh(sess)
+    else:
+        if call_uuid and sess.call_uuid != call_uuid:
+            conflict = (
+                await db.execute(select(CallSession).where(CallSession.call_uuid == call_uuid))
+            ).scalar_one_or_none()
+            if conflict is None:
+                sess.call_uuid = call_uuid
+        if request_uuid and not sess.plivo_request_uuid:
+            sess.plivo_request_uuid = request_uuid
+        sess.direction = "outbound"
+        sess.status = "in_progress"
+        if sess.answered_at is None:
+            sess.answered_at = datetime.now(timezone.utc)
+        if to_num and not sess.customer_phone:
+            sess.customer_phone = to_num
+        await db.commit()
+
+    xml_body = build_answer_stream_xml(
+        call_uuid=sess.call_uuid,
+        from_number=sess.caller_number or from_num,
+        to_number=sess.customer_phone or to_num,
+        gemini_ready=bool(settings.gemini_api_key),
+        store_name=resolve_store_name(
+            store.store_name if store else None, settings.store_name
+        ),
+        direction="outbound",
+        outbound_call_id=sess.id,
     )
     return Response(content=xml_body, media_type="application/xml")
 
@@ -165,22 +302,29 @@ async def plivo_hangup_webhook(request: Request, db: AsyncSession = Depends(get_
         raise HTTPException(status_code=403, detail=f"Invalid Plivo signature: {reason}")
 
     call_uuid = params.get("CallUUID") or ""
+    request_uuid = params.get("RequestUUID") or ""
+    outbound_call_id = params.get("outbound_call_id") or request.query_params.get("outbound_call_id")
     call_status = (params.get("CallStatus") or "").lower()
     hangup_cause = params.get("HangupCause") or params.get("HangupCauseName") or ""
     duration = int(float(params.get("Duration") or params.get("BillDuration") or 0))
 
-    event_key = f"hangup:{call_uuid}:{call_status}:{hangup_cause}"
-    is_new = await _record_webhook_once(db, event_key, "/api/plivo/hangup", call_uuid, params)
-    if is_new and call_uuid:
-        res = await db.execute(select(CallSession).where(CallSession.call_uuid == call_uuid))
-        sess = res.scalar_one_or_none()
+    event_key = f"hangup:{call_uuid or request_uuid or outbound_call_id}:{call_status}:{hangup_cause}"
+    is_new = await _record_webhook_once(db, event_key, "/api/plivo/hangup", call_uuid or request_uuid, params)
+    if is_new and (call_uuid or request_uuid or outbound_call_id):
+        sess = await _find_call_session(db, call_uuid, request_uuid, outbound_call_id)
         if sess is not None:
+            if call_uuid and sess.call_uuid != call_uuid:
+                conflict = (
+                    await db.execute(select(CallSession).where(CallSession.call_uuid == call_uuid))
+                ).scalar_one_or_none()
+                if conflict is None:
+                    sess.call_uuid = call_uuid
             if duration > 0:
                 sess.duration_seconds = max(sess.duration_seconds, duration)
             if hangup_cause:
                 sess.hangup_cause = hangup_cause
             mapped_status = None
-            if call_status in {"no-answer", "busy", "cancel"} or "486" in hangup_cause:
+            if call_status in {"no-answer", "busy", "cancel"} or "486" in hangup_cause or "480" in hangup_cause:
                 mapped_status = "missed"
             elif call_status == "failed" or "4590" in hangup_cause:
                 mapped_status = "failed"
@@ -288,11 +432,16 @@ async def plivo_media_websocket(websocket: WebSocket) -> None:
     call_uuid = websocket.query_params.get("call_uuid") or f"ws-{int(datetime.now(timezone.utc).timestamp())}"
     caller = websocket.query_params.get("caller") or "Unknown"
     called = websocket.query_params.get("called") or ""
+    direction = websocket.query_params.get("direction") or "inbound"
+    out_id_raw = websocket.query_params.get("outbound_call_id") or ""
+    outbound_call_id = int(out_id_raw) if out_id_raw.isdigit() else None
     bridge = PlivoGeminiCallBridge(
         websocket=websocket,
         call_uuid=call_uuid,
         caller_number=caller,
         called_number=called,
+        direction=direction,
+        outbound_call_id=outbound_call_id,
         is_diagnostic=False,
     )
     await bridge.run()

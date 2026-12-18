@@ -13,8 +13,8 @@ DEFAULT_STORE_NAME = "SDZ Foods Products"
 DEFAULT_STORE_ADDRESS = "Available across India (Update office / factory address in Settings)"
 DEFAULT_STORE_SUPPORT_EMAIL = ""
 DEFAULT_DELIVERY_AVAILABILITY = (
-    "Personal, retail, wholesale, and business orders accepted across India; "
-    "delivery timeline depends on your location and order availability and is confirmed by our team."
+    "Personal, retail, wholesale, and bulk party bakery orders accepted; "
+    "same-day / next-day delivery depends on your city, order quantity, and bakery schedule and is confirmed by our team."
 )
 
 _LEGACY_STORE_NAME_RE = re.compile(
@@ -177,8 +177,9 @@ class Settings(BaseSettings):
     store_whatsapp_number: str = Field(default="", alias="STORE_WHATSAPP_NUMBER")
     store_brands_dealt_in: str = Field(
         default=(
-            "Whole & Ground Spices, Chakki Fresh Atta & Flours, Basmati & Daily Rice, "
-            "Cooking Oils & Pure Desi Ghee, Pulses & Dals, Dry Fruits & Snacks, Tea & Honey"
+            "Fresh Eggless & Cream Cakes, Pastries, Artisan Cookies & Biscuits, "
+            "Fresh Breads, Ladi Pav & Burger Buns, Elaichi Rusk & Butter Khari, "
+            "Veg Puffs, Patties, Muffins, Croissants & Custom Celebration Hampers"
         ),
         alias="STORE_BRANDS_DEALT_IN",
     )
@@ -187,13 +188,14 @@ class Settings(BaseSettings):
         alias="STORE_DELIVERY_AVAILABILITY",
     )
     store_payment_options: str = Field(
-        default="Payment options and final order total are confirmed by the SDZ Foods Products team during order confirmation.",
+        default="UPI, Cash on Confirmation / Pickup, Bank Transfer, and GST Billing for bulk & corporate bakery orders.",
         alias="STORE_PAYMENT_OPTIONS",
     )
     store_business_info: str = Field(
         default=(
-            "SDZ Foods Products provides quality packaged food products for personal, retail, wholesale, "
-            "and business requirements with dedicated customer support and order booking assistance."
+            "SDZ Foods Products supplies fresh bakery items, custom celebration cakes, cookies, "
+            "breads, rusks, savory puffs, and wholesale/corporate bakery packs with both incoming "
+            "and outgoing AI customer-care support."
         ),
         alias="STORE_BUSINESS_INFO",
     )
@@ -244,11 +246,14 @@ class Settings(BaseSettings):
                 "finolex",
                 "mobile apps (android",
                 "whatsapp automation",
+                "whole & ground spices",
+                "chakki fresh atta",
             )
         ):
             return (
-                "Whole & Ground Spices, Chakki Fresh Atta & Flours, Basmati & Daily Rice, "
-                "Cooking Oils & Pure Desi Ghee, Pulses & Dals, Dry Fruits & Snacks, Tea & Honey"
+                "Fresh Eggless & Cream Cakes, Pastries, Artisan Cookies & Biscuits, "
+                "Fresh Breads, Ladi Pav & Burger Buns, Elaichi Rusk & Butter Khari, "
+                "Veg Puffs, Patties, Muffins, Croissants & Custom Celebration Hampers"
             )
         return text
 
@@ -258,7 +263,14 @@ class Settings(BaseSettings):
         text = str(v or "").strip()
         low = text.lower()
         if not text or any(
-            m in low for m in ("ncr/city", "kanpur", "android/ios mobile apps", "workflow automations")
+            m in low
+            for m in (
+                "ncr/city",
+                "kanpur",
+                "android/ios mobile apps",
+                "workflow automations",
+                "personal, retail, wholesale, and business orders accepted across india",
+            )
         ):
             return DEFAULT_DELIVERY_AVAILABILITY
         return text
@@ -269,11 +281,18 @@ class Settings(BaseSettings):
         text = str(v or "").strip()
         low = text.lower()
         if not text or any(
-            m in low for m in ("electrical goods supplier", "diffic digital", "deific digital")
+            m in low
+            for m in (
+                "electrical goods supplier",
+                "diffic digital",
+                "deific digital",
+                "quality packaged food products",
+            )
         ):
             return (
-                "SDZ Foods Products provides quality packaged food products for personal, retail, wholesale, "
-                "and business requirements with dedicated customer support and order booking assistance."
+                "SDZ Foods Products supplies fresh bakery items, custom celebration cakes, cookies, "
+                "breads, rusks, savory puffs, and wholesale/corporate bakery packs with both incoming "
+                "and outgoing AI customer-care support."
             )
         return text
 

@@ -62,6 +62,7 @@ class GeminiLiveSessionRunner:
         system_instruction: str,
         tool_ctx: ToolRuntimeContext,
         callbacks: GeminiLiveCallbacks,
+        is_outbound: bool = False,
     ) -> None:
         settings = get_settings()
         self.requested_model = model_name or settings.gemini_live_model
@@ -70,6 +71,7 @@ class GeminiLiveSessionRunner:
         self.system_instruction = system_instruction
         self.tool_ctx = tool_ctx
         self.callbacks = callbacks
+        self.is_outbound = is_outbound
 
         self._client = genai.Client(
             api_key=settings.gemini_api_key,
@@ -223,11 +225,18 @@ class GeminiLiveSessionRunner:
 
                     if not self._greeted:
                         self._greeted = True
-                        await self.send_text_prompt(
-                            "A customer has just connected on the phone call. "
-                            "Immediately speak your exact Opening greeting from Section 2 word-for-word "
-                            "in warm, natural Indian Hindi/Hinglish."
-                        )
+                        if self.is_outbound:
+                            await self.send_text_prompt(
+                                "The customer has just answered our outgoing phone call. "
+                                "Immediately speak your exact Outbound Opening greeting from Section 2A/2 word-for-word "
+                                "in warm, natural Indian Hindi/Hinglish."
+                            )
+                        else:
+                            await self.send_text_prompt(
+                                "A customer has just connected on the phone call. "
+                                "Immediately speak your exact Opening greeting from Section 2 word-for-word "
+                                "in warm, natural Indian Hindi/Hinglish."
+                            )
 
                     await self._receive_loop(session)
 

@@ -6,15 +6,15 @@ import type { Product } from "../types";
 const EMPTY_FORM = {
   sku: "",
   name: "",
-  brand: "SDZ Foods",
-  model: "500g Stand-Up Zip Pouch",
-  category: "Spices & Masalas",
-  price_inr: 160,
-  discount_percent: 0,
-  discount_label: "Approved Price List",
-  stock_quantity: 100,
+  brand: "SDZ Bakery",
+  model: "500g Bakery Cake Box (100% Eggless)",
+  category: "Cakes & Pastries",
+  price_inr: 450,
+  discount_percent: 10,
+  discount_label: "Bakery Approved Price",
+  stock_quantity: 40,
   description: "",
-  warranty: "12 Months Best Before",
+  warranty: "Best within 48 hours refrigerated",
   specs_json: "{}",
 };
 
@@ -136,9 +136,9 @@ export const ProductsPage: React.FC = () => {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Approved Food Product Catalogue ({products.length})</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Approved Bakery Product Catalogue ({products.length})</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Editable food products, pack sizes, shelf life, and approved price list used by SDZ Foods Products AI executive for inquiries & order totals
+            Editable bakery cakes, cookies, breads, rusks, puffs & bulk packs used by AI on incoming & outgoing calls (custom requests outside catalogue are also automatically noted)
           </p>
         </div>
 
@@ -152,17 +152,17 @@ export const ProductsPage: React.FC = () => {
           >
             <input
               className="input"
-              placeholder="Search haldi, atta, rice, ghee..."
+              placeholder="Search truffle cake, cookies, bread, rusk..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              style={{ width: 240 }}
+              style={{ width: 250 }}
             />
             <button className="btn" type="submit">
               <Search size={15} />
             </button>
           </form>
           <button className="btn btn-primary" onClick={openCreate}>
-            <Plus size={15} /> Add Food Product
+            <Plus size={15} /> Add Bakery Item
           </button>
         </div>
       </div>
@@ -242,7 +242,7 @@ export const ProductsPage: React.FC = () => {
         <div className="modal-backdrop">
           <div className="modal-card card-pad">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <h3 style={{ margin: 0 }}>{editing ? `Edit ${editing.name}` : "Add New Food Product"}</h3>
+              <h3 style={{ margin: 0 }}>{editing ? `Edit ${editing.name}` : "Add New Bakery Product"}</h3>
               <button className="btn btn-sm" onClick={() => setModalOpen(false)}>
                 <X size={15} />
               </button>
@@ -256,7 +256,7 @@ export const ProductsPage: React.FC = () => {
                     className="input"
                     value={form.sku}
                     disabled={!!editing}
-                    placeholder="SDZ-SPC-006"
+                    placeholder="SDZ-CAK-009"
                     onChange={(e) => setForm({ ...form, sku: e.target.value })}
                     required
                   />

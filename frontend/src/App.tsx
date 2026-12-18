@@ -19,6 +19,16 @@ import { ProductsPage } from "./pages/ProductsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import type { SystemStatus } from "./types";
 
+export interface OutboundCallDraft {
+  to_number: string;
+  customer_name: string;
+  call_purpose: string;
+  context_note: string;
+  opening_line?: string;
+  related_enquiry_id?: number | null;
+  related_callback_id?: number | null;
+}
+
 type TabKey = "overview" | "calls" | "enquiries" | "products" | "settings" | "diagnostics";
 
 export const App: React.FC = () => {
@@ -26,8 +36,14 @@ export const App: React.FC = () => {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<TabKey>("overview");
   const [selectedCallId, setSelectedCallId] = useState<number | null>(null);
+  const [outboundDraft, setOutboundDraft] = useState<OutboundCallDraft | null>(null);
   const [dashboard, setDashboard] = useState<any>(null);
   const [status, setStatus] = useState<SystemStatus | null>(null);
+
+  const openOutboundDialer = (draft: OutboundCallDraft) => {
+    setOutboundDraft(draft);
+    setTab("calls");
+  };
 
   const loadOverviewAndStatus = async () => {
     const [d, s] = await Promise.all([
@@ -173,15 +189,26 @@ export const App: React.FC = () => {
                 setTab("calls");
               }}
               onNavigate={(t) => setTab(t as TabKey)}
+              onStartOutbound={() =>
+                openOutboundDialer({
+                  to_number: "",
+                  customer_name: "",
+                  call_purpose: "order_confirmation",
+                  context_note: "",
+                })
+              }
             />
           )}
           {tab === "calls" && (
             <CallsPage
               selectedCallId={selectedCallId}
               onSelectCall={(id) => setSelectedCallId(id)}
+              outboundDraft={outboundDraft}
+              onClearOutboundDraft={() => setOutboundDraft(null)}
+              status={status}
             />
           )}
-          {tab === "enquiries" && <EnquiriesPage />}
+          {tab === "enquiries" && <EnquiriesPage onCallCustomer={openOutboundDialer} />}
           {tab === "products" && <ProductsPage />}
           {tab === "settings" && <SettingsPage />}
           {tab === "diagnostics" && (

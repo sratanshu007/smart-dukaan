@@ -64,14 +64,17 @@ async def _generate_gemini_summary(transcript_lines: list[str]) -> dict[str, Any
         return None
     convo = "\n".join(transcript_lines[-45:])
     prompt = (
-        "Analyze this SDZ Foods Products AI Customer Care & Order Booking call transcript "
+        "Analyze this SDZ Foods Products (Bakery & Customer Care) AI call transcript "
         "and return ONLY a compact JSON object.\n"
         "Never invent missing customer or order details — leave absent strings as ''.\n"
+        "IMPORTANT: Set should_create_record=true whenever the caller mentioned ANY product, "
+        "custom cake/bakery item (even if not in the catalog), order, wholesale inquiry, complaint, "
+        "callback request, feedback, or question. Only set false for silent/accidental calls.\n"
         "Keys:\n"
         "- summary (1-2 crisp sentences in English/Hinglish)\n"
         "- sentiment (positive|neutral|concerned|urgent)\n"
-        "- call_classification (one of: order, wholesale_lead, complaint, inquiry)\n"
-        "- should_create_record (boolean: true if customer discussed an order, wholesale inquiry, complaint, or genuine product follow-up)\n"
+        "- call_classification (one of: order, custom_request, wholesale_lead, complaint, inquiry)\n"
+        "- should_create_record (boolean)\n"
         "- customer_name (string)\n"
         "- business_name (string: shop/business name if wholesale/business)\n"
         "- order_purpose (personal|retail|wholesale|business|'')\n"
@@ -165,25 +168,27 @@ async def finalize_call_session(
 
         if parsed and parsed.get("call_classification"):
             parsed_class = str(parsed["call_classification"]).strip()
-            if parsed_class in {"order", "wholesale_lead", "complaint", "inquiry"} and session.call_classification in {
+            if parsed_class in {"order", "custom_request", "wholesale_lead", "complaint", "inquiry"} and session.call_classification in {
                 "genuine_inquiry",
                 "ai_completed",
                 "",
             }:
                 session.call_classification = parsed_class
 
+        display_phone = getattr(session, "customer_phone", "") or session.caller_number
         if parsed and parsed.get("summary"):
             session.ai_summary = str(parsed["summary"])
             session.customer_sentiment = str(parsed.get("sentiment") or "neutral")
         elif not session.ai_summary:
+            direction_label = "Outbound call to" if session.direction == "outbound" else "Call from"
             if caller_texts:
                 session.ai_summary = (
-                    f"Call from {session.caller_number} ({session.duration_seconds}s). "
+                    f"{direction_label} {display_phone} ({session.duration_seconds}s). "
                     f"Customer spoke about: {' | '.join(caller_texts[:3])[:260]}"
                 )
             else:
                 session.ai_summary = (
-                    f"Call from {session.caller_number} ended ({session.status}, {session.duration_seconds}s)."
+                    f"{direction_label} {display_phone} ended ({session.status}, {session.duration_seconds}s)."
                 )
             session.customer_sentiment = session.customer_sentiment or "neutral"
 
@@ -195,22 +200,28 @@ async def finalize_call_session(
             session.call_classification = existing_enq.lead_category or "order"
 
         created_enquiry: CustomerEnquiry | None = None
+        spoken_chars = len(" ".join(caller_texts).strip())
         if existing_enq is None and caller_texts:
             should_create = bool(parsed and parsed.get("should_create_record")) or (
-                parsed is None and len(caller_texts) >= 2
+                parsed is None and spoken_chars >= 8
             )
             if should_create:
                 max_res = await db.execute(select(func.max(CustomerEnquiry.id)))
                 next_num = 10001 + int(max_res.scalar_one() or 0)
                 code = f"SDZ-{next_num}"
-                phone = normalize_indian_phone(session.caller_number) or session.caller_number
+                phone = normalize_indian_phone(display_phone) or display_phone
                 category_tag = (
                     str(parsed.get("call_classification"))
-                    if (parsed and parsed.get("call_classification") in {"order", "wholesale_lead", "complaint", "inquiry"})
-                    else "inquiry"
+                    if (
+                        parsed
+                        and parsed.get("call_classification")
+                        in {"order", "custom_request", "wholesale_lead", "complaint", "inquiry"}
+                    )
+                    else ("custom_request" if spoken_chars >= 8 else "inquiry")
                 )
                 req_type_map = {
                     "order": "Order Request",
+                    "custom_request": "Custom / Noted Request",
                     "wholesale_lead": "Wholesale / Bulk",
                     "complaint": "Complaint",
                     "inquiry": "Product Inquiry",
@@ -221,14 +232,14 @@ async def finalize_call_session(
                 created_enquiry = CustomerEnquiry(
                     enquiry_code=code,
                     call_session_id=session.id,
-                    customer_name=str((parsed.get("customer_name") if parsed else "") or ""),
+                    customer_name=str((parsed.get("customer_name") if parsed else "") or getattr(session, "customer_name", "") or ""),
                     phone_number=phone,
-                    requirement_type=req_type_map.get(category_tag, "Product Inquiry"),
+                    requirement_type=req_type_map.get(category_tag, "Custom / Noted Request"),
                     order_purpose=str((parsed.get("order_purpose") if parsed else "") or ""),
                     business_name=str((parsed.get("business_name") if parsed else "") or ""),
                     product_interested=str(
                         (parsed.get("product_interested") if parsed else "")
-                        or "SDZ Foods Product Inquiry"
+                        or "Custom / Noted Customer Request"
                     ),
                     brand_preference="SDZ Foods Products",
                     quantity=qty_int,
@@ -240,7 +251,8 @@ async def finalize_call_session(
                     order_reference=str((parsed.get("order_reference") if parsed else "") or ""),
                     complaint_details=str((parsed.get("complaint_details") if parsed else "") or ""),
                     lead_category=category_tag,
-                    requirement=str((parsed.get("complaint_details") if parsed else "") or caller_texts[0][:240]),
+                    customer_message=" | ".join(caller_texts)[:500],
+                    requirement=str((parsed.get("complaint_details") if parsed else "") or " | ".join(caller_texts)[:260]),
                     ai_summary=session.ai_summary or "",
                     action_required=str(
                         (parsed.get("action_required") if parsed else "")
@@ -248,12 +260,12 @@ async def finalize_call_session(
                     ),
                     callback_requested=bool(
                         (parsed and parsed.get("callback_requested"))
-                        or category_tag in {"complaint", "wholesale_lead"}
+                        or category_tag in {"complaint", "wholesale_lead", "custom_request"}
                         or session.transfer_status in {"failed", "unavailable"}
                     ),
                     customer_confirmed=bool(parsed and parsed.get("customer_confirmed")),
                     follow_up_required=True,
-                    status="callback_pending" if category_tag in {"complaint", "wholesale_lead"} else "new",
+                    status="callback_pending" if category_tag in {"complaint", "wholesale_lead", "custom_request"} else "new",
                 )
                 db.add(created_enquiry)
 

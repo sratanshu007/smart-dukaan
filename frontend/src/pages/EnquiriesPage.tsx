@@ -1,10 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { BellRing, RefreshCw, Send } from "lucide-react";
+import { BellRing, PhoneOutgoing, RefreshCw, Send } from "lucide-react";
 import { apiRequest } from "../api/client";
+import type { OutboundCallDraft } from "../App";
 import type { CallbackRequest, CustomerEnquiry, NotificationDelivery } from "../types";
 import { statusBadge } from "./OverviewPage";
 
-export const EnquiriesPage: React.FC = () => {
+interface Props {
+  onCallCustomer?: (draft: OutboundCallDraft) => void;
+}
+
+export const EnquiriesPage: React.FC<Props> = ({ onCallCustomer }) => {
   const [subTab, setSubTab] = useState<"enquiries" | "callbacks" | "notifications">("enquiries");
   const [enquiries, setEnquiries] = useState<CustomerEnquiry[]>([]);
   const [callbacks, setCallbacks] = useState<CallbackRequest[]>([]);
@@ -216,6 +221,28 @@ export const EnquiriesPage: React.FC = () => {
                             <option value="converted">Dispatched / Closed</option>
                             <option value="closed">Resolved</option>
                           </select>
+                          {onCallCustomer && e.phone_number && (
+                            <button
+                              className="btn btn-sm"
+                              style={{ marginTop: 6, width: 155 }}
+                              onClick={() =>
+                                onCallCustomer({
+                                  to_number: e.phone_number,
+                                  customer_name: e.customer_name || "",
+                                  call_purpose:
+                                    e.lead_category === "wholesale_lead"
+                                      ? "wholesale_followup"
+                                      : e.lead_category === "custom_request"
+                                      ? "custom_bakery_update"
+                                      : "order_confirmation",
+                                  context_note: `Follow up on ${e.enquiry_code}: ${e.product_interested || e.requirement}`,
+                                  related_enquiry_id: e.id,
+                                })
+                              }
+                            >
+                              <PhoneOutgoing size={12} /> Call via AI
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -288,6 +315,24 @@ export const EnquiriesPage: React.FC = () => {
                           <option value="completed">Completed</option>
                           <option value="cancelled">Cancelled</option>
                         </select>
+                        {onCallCustomer && cb.phone_number && (
+                          <button
+                            className="btn btn-sm"
+                            style={{ marginTop: 6, width: 140 }}
+                            onClick={() =>
+                              onCallCustomer({
+                                to_number: cb.phone_number,
+                                customer_name: cb.customer_name || "",
+                                call_purpose: "callback_followup",
+                                context_note: cb.reason,
+                                related_enquiry_id: cb.enquiry_id,
+                                related_callback_id: cb.id,
+                              })
+                            }
+                          >
+                            <PhoneOutgoing size={12} /> Call via AI
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))

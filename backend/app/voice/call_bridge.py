@@ -43,13 +43,20 @@ class PlivoGeminiCallBridge:
         call_uuid: str,
         caller_number: str,
         called_number: str,
+        direction: str = "inbound",
+        outbound_call_id: int | None = None,
         is_diagnostic: bool = False,
     ) -> None:
         self.ws = websocket
         self.call_uuid = call_uuid
         self.caller_number = caller_number
         self.called_number = called_number
+        self.direction = (direction or "inbound").lower()
+        self.outbound_call_id = outbound_call_id
         self.is_diagnostic = is_diagnostic
+        self.customer_phone = (
+            self.called_number if self.direction == "outbound" else self.caller_number
+        )
 
         self.settings = get_settings()
         self.transcoder = AudioBridgeTranscoder(
@@ -82,19 +89,30 @@ class PlivoGeminiCallBridge:
             if not self._closed:
                 await self.ws.send_text(text)
 
-    async def _ensure_call_session(self) -> tuple[int, StoreSetting | None]:
+    async def _ensure_call_session(self) -> tuple[CallSession, StoreSetting | None]:
         async with AsyncSessionLocal() as db:
             store = await db.get(StoreSetting, 1)
-            res = await db.execute(
-                select(CallSession).where(CallSession.call_uuid == self.call_uuid)
-            )
-            session = res.scalar_one_or_none()
+            session: CallSession | None = None
+            if self.outbound_call_id is not None:
+                session = await db.get(CallSession, self.outbound_call_id)
             if session is None:
+                res = await db.execute(
+                    select(CallSession).where(CallSession.call_uuid == self.call_uuid)
+                )
+                session = res.scalar_one_or_none()
+            if session is None:
+                effective_dir = "diagnostic" if self.is_diagnostic else self.direction
+                cust_phone = (
+                    (self.called_number or "Unknown")
+                    if effective_dir == "outbound"
+                    else (self.caller_number or "Unknown")
+                )
                 session = CallSession(
                     call_uuid=self.call_uuid,
                     caller_number=self.caller_number or "Unknown",
                     called_number=self.called_number or self.settings.plivo_phone_number,
-                    direction="diagnostic" if self.is_diagnostic else "inbound",
+                    customer_phone=cust_phone,
+                    direction=effective_dir,
                     status="in_progress",
                     answered_at=datetime.now(timezone.utc),
                     recording_consent_announced=bool(
@@ -104,15 +122,26 @@ class PlivoGeminiCallBridge:
                 )
                 db.add(session)
             else:
+                if self.call_uuid and session.call_uuid != self.call_uuid:
+                    session.call_uuid = self.call_uuid
                 session.status = "in_progress"
                 if session.answered_at is None:
                     session.answered_at = datetime.now(timezone.utc)
+                if not session.customer_phone:
+                    session.customer_phone = (
+                        session.called_number
+                        if session.direction == "outbound"
+                        else session.caller_number
+                    )
                 session.recording_consent_announced = bool(
                     store.recording_notice_enabled if store else True
                 )
             await db.commit()
             await db.refresh(session)
             self.call_session_id = session.id
+            self.call_uuid = session.call_uuid
+            self.direction = session.direction
+            self.customer_phone = session.customer_phone or self.customer_phone
 
             await state_store.set_json(
                 f"active_call:{self.call_uuid}",
@@ -120,6 +149,8 @@ class PlivoGeminiCallBridge:
                     "call_session_id": session.id,
                     "call_uuid": self.call_uuid,
                     "caller_number": session.caller_number,
+                    "customer_phone": self.customer_phone,
+                    "direction": session.direction,
                     "status": session.status,
                     "started_at": session.started_at.isoformat(),
                 },
@@ -131,10 +162,11 @@ class PlivoGeminiCallBridge:
                     "call_session_id": session.id,
                     "call_uuid": self.call_uuid,
                     "caller_number": session.caller_number,
+                    "customer_phone": self.customer_phone,
                     "direction": session.direction,
                 },
             )
-            return session.id, store
+            return session, store
 
     async def _append_turn(
         self,
@@ -262,6 +294,7 @@ class PlivoGeminiCallBridge:
         """Mark call classification and gracefully terminate the Plivo call after closing audio plays."""
         allowed = {
             "order",
+            "custom_request",
             "wholesale_lead",
             "complaint",
             "inquiry",
@@ -358,7 +391,7 @@ class PlivoGeminiCallBridge:
                     enquiry_code=f"SDZ-TR-{self.call_session_id or 0}-{int(time.time()) % 10000}",
                     call_session_id=self.call_session_id,
                     customer_name="Caller (Transfer Failed)",
-                    phone_number=self.caller_number,
+                    phone_number=self.customer_phone or self.caller_number,
                     product_interested="SDZ Foods Senior Team Escalation",
                     requirement=f"{reason}. {summary}".strip(),
                     ai_summary=f"Live transfer to {manager_phone} failed: {result.get('error')}",
@@ -374,7 +407,7 @@ class PlivoGeminiCallBridge:
                     enquiry_id=enq.id,
                     call_session_id=self.call_session_id,
                     customer_name="Caller",
-                    phone_number=self.caller_number,
+                    phone_number=self.customer_phone or self.caller_number,
                     reason=reason,
                     priority=urgency if urgency in {"normal", "high", "urgent"} else "high",
                     assigned_manager_phone=manager_phone,
@@ -438,7 +471,7 @@ class PlivoGeminiCallBridge:
 
     async def run(self) -> None:
         await self.ws.accept()
-        _, store = await self._ensure_call_session()
+        session, store = await self._ensure_call_session()
 
         if not self.settings.gemini_api_key:
             logger.error("GEMINI_API_KEY missing during stream start for %s", self.call_uuid)
@@ -450,14 +483,21 @@ class PlivoGeminiCallBridge:
             await self.ws.close(code=1011)
             return
 
+        effective_phone = session.customer_phone or self.customer_phone or self.caller_number
         system_instruction = build_smart_dukaan_system_instruction(
             store,
-            caller_number=self.caller_number,
+            caller_number=effective_phone,
+            direction=session.direction,
+            customer_name=session.customer_name,
+            outbound_purpose=session.outbound_purpose,
+            outbound_context=session.outbound_context,
+            outbound_opening_line=session.outbound_opening_line,
         )
         tool_ctx = ToolRuntimeContext(
             call_session_id=self.call_session_id,
             call_uuid=self.call_uuid,
-            caller_number=self.caller_number,
+            caller_number=effective_phone,
+            direction=session.direction,
             transfer_handler=self._handle_transfer_request,
             end_call_handler=self._handle_end_call_request,
         )
@@ -477,6 +517,7 @@ class PlivoGeminiCallBridge:
             system_instruction=system_instruction,
             tool_ctx=tool_ctx,
             callbacks=callbacks,
+            is_outbound=(session.direction == "outbound"),
         )
 
         self.pacer.start()

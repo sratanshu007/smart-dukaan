@@ -13,62 +13,58 @@ from app.core.config import (
 from app.db.models import Product, StoreSetting
 
 CATEGORY_SYNONYMS: dict[str, str] = {
-    "spice": "Spices & Masalas",
-    "spices": "Spices & Masalas",
-    "masala": "Spices & Masalas",
-    "masale": "Spices & Masalas",
-    "haldi": "Spices & Masalas",
-    "turmeric": "Spices & Masalas",
-    "mirchi": "Spices & Masalas",
-    "chilli": "Spices & Masalas",
-    "dhania": "Spices & Masalas",
-    "coriander": "Spices & Masalas",
-    "jeera": "Spices & Masalas",
-    "cumin": "Spices & Masalas",
-    "garam masala": "Spices & Masalas",
-    "atta": "Atta & Flours",
-    "flour": "Atta & Flours",
-    "besan": "Atta & Flours",
-    "maida": "Atta & Flours",
-    "sooji": "Atta & Flours",
-    "rava": "Atta & Flours",
-    "rice": "Basmati & Daily Rice",
-    "chawal": "Basmati & Daily Rice",
-    "basmati": "Basmati & Daily Rice",
-    "sona masoori": "Basmati & Daily Rice",
-    "oil": "Cooking Oils & Ghee",
-    "tel": "Cooking Oils & Ghee",
-    "mustard oil": "Cooking Oils & Ghee",
-    "sarson": "Cooking Oils & Ghee",
-    "ghee": "Cooking Oils & Ghee",
-    "desi ghee": "Cooking Oils & Ghee",
-    "sunflower": "Cooking Oils & Ghee",
-    "dal": "Pulses & Dals",
-    "daal": "Pulses & Dals",
-    "pulses": "Pulses & Dals",
-    "toor": "Pulses & Dals",
-    "moong": "Pulses & Dals",
-    "chana": "Pulses & Dals",
-    "masoor": "Pulses & Dals",
-    "dry fruit": "Dry Fruits & Snacks",
-    "dry fruits": "Dry Fruits & Snacks",
-    "almond": "Dry Fruits & Snacks",
-    "badam": "Dry Fruits & Snacks",
-    "cashew": "Dry Fruits & Snacks",
-    "kaju": "Dry Fruits & Snacks",
-    "makhana": "Dry Fruits & Snacks",
-    "bhujia": "Dry Fruits & Snacks",
-    "namkeen": "Dry Fruits & Snacks",
-    "snack": "Dry Fruits & Snacks",
-    "snacks": "Dry Fruits & Snacks",
-    "tea": "Tea, Beverages & Honey",
-    "chai": "Tea, Beverages & Honey",
-    "honey": "Tea, Beverages & Honey",
-    "shahad": "Tea, Beverages & Honey",
-    "pickle": "Pickles, Papad & Instant Mixes",
-    "achar": "Pickles, Papad & Instant Mixes",
-    "papad": "Pickles, Papad & Instant Mixes",
-    "mix": "Pickles, Papad & Instant Mixes",
+    "cake": "Cakes & Pastries",
+    "cakes": "Cakes & Pastries",
+    "pastry": "Cakes & Pastries",
+    "pastries": "Cakes & Pastries",
+    "birthday cake": "Cakes & Pastries",
+    "truffle": "Cakes & Pastries",
+    "black forest": "Cakes & Pastries",
+    "pineapple cake": "Cakes & Pastries",
+    "butterscotch": "Cakes & Pastries",
+    "red velvet": "Cakes & Pastries",
+    "plum cake": "Cakes & Pastries",
+    "cookie": "Cookies & Biscuits",
+    "cookies": "Cookies & Biscuits",
+    "biscuit": "Cookies & Biscuits",
+    "biscuits": "Cookies & Biscuits",
+    "jeera biscuit": "Cookies & Biscuits",
+    "osmania": "Cookies & Biscuits",
+    "macaroon": "Cookies & Biscuits",
+    "choco chip": "Cookies & Biscuits",
+    "bread": "Breads, Pav & Buns",
+    "breads": "Breads, Pav & Buns",
+    "sandwich bread": "Breads, Pav & Buns",
+    "brown bread": "Breads, Pav & Buns",
+    "multigrain": "Breads, Pav & Buns",
+    "pav": "Breads, Pav & Buns",
+    "ladi pav": "Breads, Pav & Buns",
+    "bun": "Breads, Pav & Buns",
+    "buns": "Breads, Pav & Buns",
+    "burger bun": "Breads, Pav & Buns",
+    "rusk": "Rusk & Khari",
+    "toast": "Rusk & Khari",
+    "suji rusk": "Rusk & Khari",
+    "elaichi rusk": "Rusk & Khari",
+    "khari": "Rusk & Khari",
+    "puff": "Puffs, Patties & Muffins",
+    "puffs": "Puffs, Patties & Muffins",
+    "patty": "Puffs, Patties & Muffins",
+    "patties": "Puffs, Patties & Muffins",
+    "aloo patty": "Puffs, Patties & Muffins",
+    "paneer puff": "Puffs, Patties & Muffins",
+    "muffin": "Puffs, Patties & Muffins",
+    "muffins": "Puffs, Patties & Muffins",
+    "cupcake": "Puffs, Patties & Muffins",
+    "cupcakes": "Puffs, Patties & Muffins",
+    "croissant": "Puffs, Patties & Muffins",
+    "croissants": "Puffs, Patties & Muffins",
+    "hamper": "Gift Hampers & Bulk Boxes",
+    "gift": "Gift Hampers & Bulk Boxes",
+    "gift box": "Gift Hampers & Bulk Boxes",
+    "party box": "Gift Hampers & Bulk Boxes",
+    "bulk bakery": "Gift Hampers & Bulk Boxes",
+    "corporate box": "Gift Hampers & Bulk Boxes",
 }
 
 STOPWORDS = {
@@ -116,6 +112,19 @@ STOPWORDS = {
     "is",
     "on",
     "of",
+    "kg",
+    "gm",
+    "gms",
+    "gram",
+    "grams",
+    "box",
+    "boxes",
+    "piece",
+    "pieces",
+    "pcs",
+    "sdz",
+    "bakery",
+    "fresh",
 }
 
 
@@ -329,7 +338,26 @@ async def find_single_product(db: AsyncSession, identifier: str | int) -> Produc
 
     scored = await search_products_db(db, query=ident_str, limit=1)
     if scored:
-        return await db.get(Product, scored[0]["id"])
+        prod = await db.get(Product, scored[0]["id"])
+        if prod is not None:
+            synonym_words = {
+                w
+                for phrase in CATEGORY_SYNONYMS
+                for w in _tokenize(phrase)
+            }
+            check_tokens = [
+                t
+                for t in _tokenize(ident_str)
+                if t not in synonym_words and t not in {"eggless", "veg", "vegetarian", "cake"}
+            ]
+            if check_tokens:
+                combined = (
+                    f"{prod.sku} {prod.name} {prod.brand} {prod.model} {prod.category}"
+                ).lower()
+                hits = sum(1 for t in check_tokens if t in combined)
+                if hits < max(1, (len(check_tokens) + 1) // 2):
+                    return None
+            return prod
     return None
 
 

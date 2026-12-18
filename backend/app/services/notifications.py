@@ -40,6 +40,8 @@ def format_owner_enquiry_message(
         header = f"{store_name.upper()} — CUSTOMER COMPLAINT (PRIORITY)"
     elif cat == "wholesale_lead":
         header = f"{store_name.upper()} — WHOLESALE / BULK ORDER LEAD"
+    elif cat == "custom_request":
+        header = f"{store_name.upper()} — CUSTOM / UNLISTED CUSTOMER REQUEST"
     elif cat == "order":
         header = f"{store_name.upper()} — NEW ORDER REQUEST"
     else:

@@ -1,18 +1,23 @@
 import React, { useEffect, useState } from "react";
-import { Phone, Search, Wrench } from "lucide-react";
+import { Phone, PhoneOff, PhoneOutgoing, Search, Wrench, X } from "lucide-react";
 import { apiRequest } from "../api/client";
-import type { CallSession, CustomerEnquiry, TranscriptTurn } from "../types";
+import type { OutboundCallDraft } from "../App";
+import type { CallSession, CustomerEnquiry, SystemStatus, TranscriptTurn } from "../types";
 import { statusBadge } from "./OverviewPage";
 
 interface Props {
   selectedCallId: number | null;
   onSelectCall: (id: number | null) => void;
+  outboundDraft?: OutboundCallDraft | null;
+  onClearOutboundDraft?: () => void;
+  status?: SystemStatus | null;
 }
 
 const CALL_FILTERS: Array<{ key: string; label: string }> = [
   { key: "all", label: "All Calls" },
   { key: "active", label: "Active" },
   { key: "order", label: "Order Bookings" },
+  { key: "custom_request", label: "Custom / Noted" },
   { key: "wholesale_lead", label: "Wholesale / Bulk" },
   { key: "complaint", label: "Complaints" },
   { key: "inquiry", label: "Product Inquiries" },
@@ -21,8 +26,24 @@ const CALL_FILTERS: Array<{ key: string; label: string }> = [
   { key: "failed", label: "Failed" },
 ];
 
-export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => {
+const PURPOSE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "order_confirmation", label: "Order & Delivery Confirmation" },
+  { value: "callback_followup", label: "Requested Callback Follow-up" },
+  { value: "custom_bakery_update", label: "Custom Cake / Unlisted Item Update" },
+  { value: "wholesale_followup", label: "Wholesale / Bulk Order Follow-up" },
+  { value: "bakery_promotion", label: "Bakery Special / Festive Hamper Update" },
+  { value: "general_followup", label: "General Customer Follow-up" },
+];
+
+export const CallsPage: React.FC<Props> = ({
+  selectedCallId,
+  onSelectCall,
+  outboundDraft,
+  onClearOutboundDraft,
+  status,
+}) => {
   const [calls, setCalls] = useState<CallSession[]>([]);
+  const [directionFilter, setDirectionFilter] = useState<"all" | "inbound" | "outbound">("all");
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [detail, setDetail] = useState<{
@@ -30,9 +51,21 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
     transcripts: TranscriptTurn[];
     enquiries: CustomerEnquiry[];
   } | null>(null);
+  const [dialerOpen, setDialerOpen] = useState(false);
+  const [dialForm, setDialForm] = useState<OutboundCallDraft>({
+    to_number: "",
+    customer_name: "",
+    call_purpose: "order_confirmation",
+    context_note: "",
+    opening_line: "",
+  });
+  const [dialSubmitting, setDialSubmitting] = useState(false);
+  const [dialFeedback, setDialFeedback] = useState<string | null>(null);
+  const [dialError, setDialError] = useState<string | null>(null);
 
   const loadCalls = async () => {
     const q = new URLSearchParams();
+    if (directionFilter !== "all") q.set("direction", directionFilter);
     if (filter !== "all") q.set("status", filter);
     if (search.trim()) q.set("search", search.trim());
     const data = await apiRequest<{ calls: CallSession[] }>(
@@ -46,7 +79,25 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
 
   useEffect(() => {
     loadCalls().catch(() => {});
-  }, [filter]);
+  }, [filter, directionFilter]);
+
+  useEffect(() => {
+    if (outboundDraft) {
+      setDialForm({
+        to_number: outboundDraft.to_number || "",
+        customer_name: outboundDraft.customer_name || "",
+        call_purpose: outboundDraft.call_purpose || "order_confirmation",
+        context_note: outboundDraft.context_note || "",
+        opening_line: outboundDraft.opening_line || "",
+        related_enquiry_id: outboundDraft.related_enquiry_id ?? null,
+        related_callback_id: outboundDraft.related_callback_id ?? null,
+      });
+      setDialError(null);
+      setDialFeedback(null);
+      setDialerOpen(true);
+      onClearOutboundDraft?.();
+    }
+  }, [outboundDraft]);
 
   useEffect(() => {
     if (!selectedCallId) {
@@ -62,34 +113,111 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
       .catch(() => {});
   }, [selectedCallId]);
 
+  const placeOutboundCall = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDialSubmitting(true);
+    setDialError(null);
+    setDialFeedback(null);
+    try {
+      const res = await apiRequest<{
+        initiated: boolean;
+        call: CallSession;
+        plivo_request_uuid: string | null;
+      }>("/api/admin/calls/outbound", {
+        method: "POST",
+        body: JSON.stringify(dialForm),
+      });
+      setDialerOpen(false);
+      setDialFeedback(
+        `Outgoing AI call initiated to ${res.call.customer_phone || res.call.called_number} (${res.call.status}).`
+      );
+      await loadCalls();
+      onSelectCall(res.call.id);
+    } catch (err) {
+      setDialError(err instanceof Error ? err.message : "Failed to initiate outgoing call");
+    } finally {
+      setDialSubmitting(false);
+    }
+  };
+
+  const hangupCall = async (callId: number) => {
+    await apiRequest(`/api/admin/calls/${callId}/hangup`, { method: "POST" });
+    await loadCalls();
+    if (selectedCallId === callId) {
+      const updated = await apiRequest<{
+        call: CallSession;
+        transcripts: TranscriptTurn[];
+        enquiries: CustomerEnquiry[];
+      }>(`/api/admin/calls/${callId}`);
+      setDetail(updated);
+    }
+  };
+
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18, flexWrap: "wrap", gap: 12 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>Calls & Customer Care Transcripts</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>Incoming & Outgoing Calls & Transcripts</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Incoming calls categorized by order booking, wholesale inquiry, complaint, or product support
+            Incoming customer care & bakery orders plus outgoing AI follow-up & confirmation calls
           </p>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            loadCalls().catch(() => {});
-          }}
-          style={{ display: "flex", gap: 8 }}
-        >
-          <input
-            className="input"
-            placeholder="Search phone or summary..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: 240 }}
-          />
-          <button className="btn" type="submit">
-            <Search size={15} /> Search
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              loadCalls().catch(() => {});
+            }}
+            style={{ display: "flex", gap: 8 }}
+          >
+            <input
+              className="input"
+              placeholder="Search phone, name or summary..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ width: 220 }}
+            />
+            <button className="btn" type="submit">
+              <Search size={15} /> Search
+            </button>
+          </form>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setDialForm({
+                to_number: "",
+                customer_name: "",
+                call_purpose: "order_confirmation",
+                context_note: "",
+                opening_line: "",
+              });
+              setDialError(null);
+              setDialerOpen(true);
+            }}
+          >
+            <PhoneOutgoing size={15} /> Make Outgoing Call
           </button>
-        </form>
+        </div>
+      </div>
+
+      {dialFeedback && (
+        <div className="badge badge-success" style={{ marginBottom: 14, padding: "10px 14px", borderRadius: 8 }}>
+          {dialFeedback}
+        </div>
+      )}
+
+      <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap", alignItems: "center" }}>
+        <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-muted)" }}>DIRECTION:</span>
+        {(["all", "inbound", "outbound"] as const).map((dir) => (
+          <button
+            key={dir}
+            className={`btn btn-sm ${directionFilter === dir ? "btn-primary" : ""}`}
+            onClick={() => setDirectionFilter(dir)}
+          >
+            {dir === "all" ? "All Directions" : dir === "inbound" ? "Incoming" : "Outgoing"}
+          </button>
+        ))}
       </div>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
@@ -110,7 +238,7 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
             <table>
               <thead>
                 <tr>
-                  <th>Caller</th>
+                  <th>Customer / Direction</th>
                   <th>Category</th>
                   <th>Dur.</th>
                   <th>Tools</th>
@@ -128,9 +256,15 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
                       }}
                     >
                       <td>
-                        <div style={{ fontWeight: 600 }}>{c.caller_number}</div>
-                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          {c.started_at ? new Date(c.started_at).toLocaleString() : ""}
+                        <div style={{ fontWeight: 600 }}>
+                          {c.customer_phone || c.caller_number}
+                          {c.customer_name ? ` · ${c.customer_name}` : ""}
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", gap: 6, alignItems: "center", marginTop: 2 }}>
+                          <span className={statusBadge(c.direction)} style={{ padding: "1px 6px" }}>
+                            {c.direction === "outbound" ? "Outgoing" : "Incoming"}
+                          </span>
+                          <span>{c.started_at ? new Date(c.started_at).toLocaleString() : ""}</span>
                         </div>
                       </td>
                       <td>
@@ -161,7 +295,13 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
                 <div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <Phone size={16} color="#0f766e" />
-                    <strong style={{ fontSize: 17 }}>{detail.call.caller_number}</strong>
+                    <strong style={{ fontSize: 17 }}>
+                      {detail.call.customer_phone || detail.call.caller_number}
+                      {detail.call.customer_name ? ` (${detail.call.customer_name})` : ""}
+                    </strong>
+                    <span className={statusBadge(detail.call.direction)}>
+                      {detail.call.direction === "outbound" ? "Outgoing" : "Incoming"}
+                    </span>
                     <span className={statusBadge(detail.call.status)}>{detail.call.status}</span>
                     {detail.call.call_classification && (
                       <span className={statusBadge(detail.call.call_classification)}>
@@ -175,9 +315,24 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
                   <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
                     UUID: <code>{detail.call.call_uuid}</code> · Language: {detail.call.detected_language} · Model: {detail.call.gemini_model_used}
                   </div>
+                  {detail.call.outbound_context && (
+                    <div style={{ fontSize: 12.5, color: "var(--brand-teal)", marginTop: 4 }}>
+                      <strong>Outbound Purpose ({detail.call.outbound_purpose}):</strong> {detail.call.outbound_context}
+                    </div>
+                  )}
                 </div>
-                <div className="tabular" style={{ fontSize: 13, color: "var(--text-secondary)", fontWeight: 600 }}>
-                  {detail.call.duration_seconds}s
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {["initiating", "ringing", "in_progress"].includes(detail.call.status) && (
+                    <button
+                      className="btn btn-sm btn-danger"
+                      onClick={() => hangupCall(detail.call.id).catch(() => {})}
+                    >
+                      <PhoneOff size={13} /> End Call
+                    </button>
+                  )}
+                  <div className="tabular" style={{ fontSize: 13, color: "var(--text-secondary)", fontWeight: 600 }}>
+                    {detail.call.duration_seconds}s
+                  </div>
                 </div>
               </div>
 
@@ -259,6 +414,107 @@ export const CallsPage: React.FC<Props> = ({ selectedCallId, onSelectCall }) => 
           )}
         </div>
       </div>
+
+      {dialerOpen && (
+        <div className="modal-backdrop">
+          <div className="modal-card card-pad">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <PhoneOutgoing size={18} color="#0f766e" />
+                <h3 style={{ margin: 0 }}>Start Outgoing AI Call (Plivo + Gemini Live)</h3>
+              </div>
+              <button className="btn btn-sm" onClick={() => setDialerOpen(false)}>
+                <X size={15} />
+              </button>
+            </div>
+
+            {status && !status.plivo.compliance.outbound_ready && (
+              <div className="badge badge-warning" style={{ marginBottom: 12, display: "block", padding: "10px 12px", borderRadius: 8 }}>
+                Live PSTN outgoing check: ensure <code>PLIVO_AUTH_ID</code>, <code>PLIVO_AUTH_TOKEN</code>, approved <code>PLIVO_PHONE_NUMBER</code>, <code>GEMINI_API_KEY</code>, and a public HTTPS <code>PUBLIC_BASE_URL</code> are configured in backend env.
+              </div>
+            )}
+
+            <form onSubmit={placeOutboundCall} style={{ display: "grid", gap: 12 }}>
+              <div className="split-grid">
+                <div>
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Customer Mobile Number</label>
+                  <input
+                    className="input"
+                    placeholder="+9198XXXXXXXX or 10-digit"
+                    value={dialForm.to_number}
+                    onChange={(e) => setDialForm({ ...dialForm, to_number: e.target.value })}
+                    required
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12.5, fontWeight: 600 }}>Customer Name</label>
+                  <input
+                    className="input"
+                    placeholder="e.g. Ananya Verma"
+                    value={dialForm.customer_name}
+                    onChange={(e) => setDialForm({ ...dialForm, customer_name: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ fontSize: 12.5, fontWeight: 600 }}>Outgoing Call Purpose</label>
+                <select
+                  className="select"
+                  value={dialForm.call_purpose}
+                  onChange={(e) => setDialForm({ ...dialForm, call_purpose: e.target.value })}
+                >
+                  {PURPOSE_OPTIONS.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label style={{ fontSize: 12.5, fontWeight: 600 }}>
+                  What AI Should Discuss / Context (Hindi / Hinglish / English)
+                </label>
+                <textarea
+                  className="textarea"
+                  rows={3}
+                  placeholder="e.g. Confirm delivery for 1 kg Eggless Chocolate Truffle Cake tomorrow 6 PM, or ask for custom cake flavor preference & budget."
+                  value={dialForm.context_note}
+                  onChange={(e) => setDialForm({ ...dialForm, context_note: e.target.value })}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: 12.5, fontWeight: 600 }}>
+                  Custom First Sentence (Optional — auto-generated if empty)
+                </label>
+                <input
+                  className="input"
+                  placeholder="Namaste! Main SDZ Foods Products se bol rahi hoon..."
+                  value={dialForm.opening_line || ""}
+                  onChange={(e) => setDialForm({ ...dialForm, opening_line: e.target.value })}
+                />
+              </div>
+
+              {dialError && (
+                <div className="badge badge-danger" style={{ padding: "8px 12px", borderRadius: 8 }}>
+                  {dialError}
+                </div>
+              )}
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button type="button" className="btn" onClick={() => setDialerOpen(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={dialSubmitting}>
+                  <PhoneOutgoing size={14} /> {dialSubmitting ? "Dialing via Plivo..." : "Dial Customer Now"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

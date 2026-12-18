@@ -32,6 +32,7 @@ class ToolRuntimeContext:
     call_session_id: int | None = None
     call_uuid: str | None = None
     caller_number: str = ""
+    direction: str = "inbound"
     transfer_handler: Callable[[str, str, str], Awaitable[dict[str, Any]]] | None = None
     end_call_handler: Callable[[str, str], Awaitable[dict[str, Any]]] | None = None
 
@@ -59,7 +60,7 @@ async def search_products(
     max_budget_inr: float | None = None,
     limit: int = 6,
 ) -> dict[str, Any]:
-    """Search the approved SDZ Foods Products catalogue including pack sizes and approved pricing."""
+    """Search the approved SDZ Foods Products Bakery catalogue including pack sizes and approved pricing."""
     items = await search_products_db(
         db,
         query=query,
@@ -75,9 +76,12 @@ async def search_products(
             "count": 0,
             "products": [],
             "message": (
-                "No matching item found in the approved SDZ Foods Products catalog. "
-                "Say: 'Ji, iski exact information confirm karne ke liye main apni senior team se verify karwaungi.' "
-                "Never invent product details or prices."
+                "Not found in the standard bakery catalog. NEVER invent product details or prices, "
+                "and NEVER dismiss the customer's request. Say politely: "
+                "'Ji, yeh item ya customization hamari ready catalogue list mein abhi nahi hai, "
+                "par main aapki poori requirement note kar leti hoon taaki hamari bakery team "
+                "aapko availability aur exact price bata sake.' Then record everything via "
+                "`note_customer_request` or `create_customer_order`."
             ),
         }
     return {
@@ -88,20 +92,22 @@ async def search_products(
 
 
 async def get_product_details(db: AsyncSession, product_name_or_sku: str) -> dict[str, Any]:
-    """Get approved packaging, sizes, shelf life, verified benefits, stock, and approved price."""
+    """Get approved packaging, weights, shelf life, and approved price for a bakery product."""
     product = await find_single_product(db, product_name_or_sku)
     if not product:
         return {
             "found": False,
             "message": (
-                f"'{product_name_or_sku}' is not in the approved catalog. Do not invent ingredients, pack sizes, or prices."
+                f"'{product_name_or_sku}' is not in the standard bakery catalog. "
+                "Do not invent ingredients, pack weights, or prices — politely offer to note "
+                "the exact custom item/requirement via `note_customer_request` for team confirmation."
             ),
         }
     return {"found": True, "product": serialize_product(product, include_pricing=True)}
 
 
 async def check_stock(db: AsyncSession, product_name_or_sku: str) -> dict[str, Any]:
-    """Check approved catalog stock availability and pack size for a food product."""
+    """Check approved catalog stock availability and pack weight for a bakery product."""
     matches = await search_products_db(
         db, query=product_name_or_sku, limit=3, include_pricing=True
     )
@@ -109,7 +115,10 @@ async def check_stock(db: AsyncSession, product_name_or_sku: str) -> dict[str, A
         return {
             "found": False,
             "in_stock": False,
-            "message": f"'{product_name_or_sku}' not found in approved catalog. Never invent availability.",
+            "message": (
+                f"'{product_name_or_sku}' not found in standard bakery catalog. "
+                "Never invent availability — offer to note the request via `note_customer_request` so the bakery team verifies."
+            ),
         }
     top = matches[0]
     return {
@@ -542,10 +551,132 @@ async def request_manager_callback(
 
     deliveries = await enqueue_and_dispatch_owner_notifications(db, enquiry, callback=cb)
     return {
-        "scheduled": True,
         "saved": True,
+        "scheduled": True,
         "callback_id": cb.id,
         "enquiry_id": enquiry.enquiry_code,
+        "notifications": [
+            {"channel": d.channel, "status": d.status, "error": d.last_error}
+            for d in deliveries
+        ],
+    }
+
+
+async def note_customer_request(
+    db: AsyncSession,
+    ctx: ToolRuntimeContext,
+    request_summary: str,
+    customer_name: str = "",
+    requested_item: str = "",
+    quantity_text: str = "",
+    phone_number: str = "",
+    preferred_date_or_time: str = "",
+    delivery_city_or_address: str = "",
+    customization_or_notes: str = "",
+    request_type: str = "unlisted_request",
+) -> dict[str, Any]:
+    """
+    Note ANY customer request, custom cake/bakery order, unlisted product inquiry, special
+    requirement, question, or feedback — EVEN IF the requested item is not in the catalog.
+    Never leaves a caller requirement unrecorded.
+    """
+    effective_phone = (
+        _clean_phone(phone_number) or _clean_phone(ctx.caller_number) or phone_number.strip()
+    )
+    item_clean = requested_item.strip()
+    matched = await find_single_product(db, item_clean) if item_clean else None
+
+    req_type_norm = (request_type or "unlisted_request").strip().lower()
+    if req_type_norm == "custom_order":
+        req_label = "Custom Bakery Order"
+        lead_cat = "custom_request" if matched is None else "order"
+    elif req_type_norm == "customization":
+        req_label = "Custom Request / Modification"
+        lead_cat = "custom_request"
+    elif req_type_norm == "feedback":
+        req_label = "Customer Feedback / Note"
+        lead_cat = "custom_request"
+    elif req_type_norm == "general_inquiry":
+        req_label = "General Customer Request"
+        lead_cat = "custom_request"
+    else:
+        req_label = "Custom / Unlisted Request"
+        lead_cat = "custom_request"
+
+    notes_parts = [p for p in [customization_or_notes.strip(), preferred_date_or_time.strip()] if p]
+    if matched is None and item_clean:
+        notes_parts.append("Item not in standard bakery catalog — team to verify availability & quote")
+    notes_joined = " | ".join(notes_parts)
+
+    code = await _next_enquiry_code(db)
+    summary = request_summary.strip() or f"{item_clean or 'Customer requirement'} {quantity_text.strip()}".strip()
+    enquiry = CustomerEnquiry(
+        enquiry_code=code,
+        call_session_id=ctx.call_session_id,
+        customer_name=customer_name.strip() or "Customer",
+        phone_number=effective_phone,
+        requirement_type=req_label,
+        order_purpose="personal",
+        product_interested=(matched.name if matched else item_clean) or "Custom Bakery / Customer Request",
+        product_id=matched.id if matched else None,
+        brand_preference="SDZ Bakery / SDZ Foods Products",
+        quantity=1,
+        quantity_text=quantity_text.strip(),
+        delivery_location=delivery_city_or_address.strip(),
+        customer_message=summary,
+        additional_instructions=notes_joined,
+        requirement=summary,
+        ai_summary=(
+            f"Noted request from {customer_name.strip() or 'Customer'}: {summary}"
+            + (f" (Item: {item_clean}, Qty: {quantity_text.strip()})" if item_clean or quantity_text.strip() else "")
+        ),
+        action_required="Bakery team: review noted custom/unlisted request & confirm availability/price with customer",
+        lead_category=lead_cat,
+        callback_requested=True,
+        customer_confirmed=True,
+        follow_up_required=True,
+        status="callback_pending",
+    )
+    db.add(enquiry)
+    await db.commit()
+    await db.refresh(enquiry)
+
+    cb = CallbackRequest(
+        enquiry_id=enquiry.id,
+        call_session_id=ctx.call_session_id,
+        customer_name=enquiry.customer_name,
+        phone_number=effective_phone,
+        reason=f"[{req_label}] {item_clean or summary}"[:300],
+        preferred_time=preferred_date_or_time.strip() or "Bakery team follow-up",
+        priority="high",
+        transfer_attempted=False,
+        status="pending",
+    )
+    db.add(cb)
+    await db.commit()
+    await db.refresh(cb)
+
+    deliveries = await enqueue_and_dispatch_owner_notifications(db, enquiry, callback=cb)
+    await state_store.publish_event(
+        "enquiry_created",
+        {
+            "id": enquiry.id,
+            "enquiry_code": enquiry.enquiry_code,
+            "customer_name": enquiry.customer_name,
+            "lead_category": enquiry.lead_category,
+            "product_interested": enquiry.product_interested,
+        },
+    )
+    return {
+        "saved": True,
+        "noted": True,
+        "in_catalog": matched is not None,
+        "enquiry_id": enquiry.enquiry_code,
+        "callback_id": cb.id,
+        "instruction": (
+            "Tell the customer warmly that we have noted every detail of their request and "
+            "the bakery team will check availability and exact pricing and contact them shortly."
+        ),
         "notifications": [
             {"channel": d.channel, "status": d.status, "error": d.last_error}
             for d in deliveries
@@ -648,19 +779,19 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="search_products",
-            description="Search the approved SDZ Foods Products catalog for food items, available pack sizes, verified benefits, stock, and approved pricing.",
+            description="Search the approved bakery & food product catalog for cakes, pastries, cookies, breads, rusks, puffs, hampers, pack weights, and approved pricing.",
             parameters={
                 "type": "OBJECT",
                 "properties": {
-                    "query": {"type": "STRING", "description": "Product name or keyword e.g. 'haldi', 'basmati rice', 'chakki atta', 'mustard oil', 'ghee', 'makhana'"},
-                    "category": {"type": "STRING", "description": "Optional food category"},
+                    "query": {"type": "STRING", "description": "Product name or keyword e.g. 'chocolate truffle cake', 'butter jeera cookies', 'brown bread', 'elaichi rusk', 'aloo patties', 'plum cake'"},
+                    "category": {"type": "STRING", "description": "Optional bakery category"},
                     "in_stock_only": {"type": "BOOLEAN"},
                 },
             },
         ),
         types.FunctionDeclaration(
             name="get_product_details",
-            description="Get approved pack size, packaging, shelf life, verified benefits, and approved price for a specific SDZ Foods product.",
+            description="Get approved pack weight, eggless/packaging specs, shelf life, and approved price for a bakery product.",
             parameters={
                 "type": "OBJECT",
                 "properties": {"product_name_or_sku": {"type": "STRING"}},
@@ -669,7 +800,7 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
         ),
         types.FunctionDeclaration(
             name="check_stock",
-            description="Check approved catalog stock status and approved selling price for a food product.",
+            description="Check approved catalog stock status and approved selling price for a bakery product.",
             parameters={
                 "type": "OBJECT",
                 "properties": {"product_name_or_sku": {"type": "STRING"}},
@@ -750,6 +881,28 @@ def get_gemini_tool_declarations() -> list[types.Tool]:
                     "priority": {"type": "STRING", "description": "high or urgent"},
                 },
                 "required": ["customer_name", "complaint_details"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name="note_customer_request",
+            description="MANDATORY fallback & note-taker: Whenever the customer asks for ANY custom bakery item, custom flavour/weight cake, unlisted item NOT in the catalog, special request, delivery timing request, or general note — record everything cleanly instead of turning them away.",
+            parameters={
+                "type": "OBJECT",
+                "properties": {
+                    "customer_name": {"type": "STRING"},
+                    "phone_number": {"type": "STRING"},
+                    "requested_item": {"type": "STRING"},
+                    "quantity_text": {"type": "STRING"},
+                    "request_summary": {"type": "STRING"},
+                    "preferred_date_or_time": {"type": "STRING"},
+                    "delivery_city_or_address": {"type": "STRING"},
+                    "customization_or_notes": {"type": "STRING"},
+                    "request_type": {
+                        "type": "STRING",
+                        "description": "unlisted_request, custom_order, customization, general_inquiry, or feedback",
+                    },
+                },
+                "required": ["request_summary"],
             },
         ),
         types.FunctionDeclaration(
@@ -873,6 +1026,20 @@ async def execute_gemini_tool(
                 order_reference=str(params.get("order_reference", "")),
                 complaint_details=str(params.get("complaint_details", "")),
                 priority=str(params.get("priority", "urgent")),
+            )
+        if name == "note_customer_request":
+            return await note_customer_request(
+                db,
+                ctx=ctx,
+                request_summary=str(params.get("request_summary") or params.get("requested_item") or "Customer request"),
+                customer_name=str(params.get("customer_name", "")),
+                requested_item=str(params.get("requested_item", "")),
+                quantity_text=str(params.get("quantity_text", "")),
+                phone_number=str(params.get("phone_number", "")),
+                preferred_date_or_time=str(params.get("preferred_date_or_time", "")),
+                delivery_city_or_address=str(params.get("delivery_city_or_address", "")),
+                customization_or_notes=str(params.get("customization_or_notes", "")),
+                request_type=str(params.get("request_type", "unlisted_request")),
             )
         if name == "request_manager_callback":
             return await request_manager_callback(

@@ -50,13 +50,13 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
             headers=auth,
             json={
                 "sku": "SDZ-TEST-999",
-                "name": "SDZ Roasted Moong Dal Snacks 500g",
-                "brand": "SDZ Foods",
-                "model": "500g Stand-Up Pouch",
-                "category": "Dry Fruits & Snacks",
+                "name": "SDZ Sugar-Free Almond Cookies 300g",
+                "brand": "SDZ Bakery",
+                "model": "300g Airtight Jar",
+                "category": "Cookies & Biscuits",
                 "price_inr": 200,
                 "discount_percent": 10,
-                "discount_label": "Approved Retail Deal",
+                "discount_label": "Approved Bakery Deal",
                 "stock_quantity": 50,
             },
         )
@@ -103,6 +103,20 @@ def test_admin_auth_dashboard_products_settings_and_spa(monkeypatch) -> None:
         assert notif_test.json()["enquiry"]["enquiry_code"].startswith("SDZ-")
         assert len(notif_test.json()["deliveries"]) >= 1
         assert notif_test.json()["deliveries"][0]["status"] == "pending"
+
+        # 8b. Outbound call requires Plivo credentials cleanly (returns 400 without faking success)
+        monkeypatch.setenv("PLIVO_AUTH_ID", "")
+        monkeypatch.setenv("PLIVO_AUTH_TOKEN", "")
+        get_settings.cache_clear()
+        missing_out = client.post(
+            "/api/admin/calls/outbound",
+            headers=auth,
+            json={"to_number": "+919811122233", "customer_name": "Test Customer"},
+        )
+        assert missing_out.status_code == 400
+        assert "PLIVO" in missing_out.json()["detail"]
+        assert "outgoing_calls" in dash.json()["metrics"]
+        assert "custom_requests_count" in dash.json()["metrics"]
 
     # 9. Cloud PostgreSQL (Neon/libpq) URL & sslmode/channel_binding + RENDER_EXTERNAL_URL normalization
     monkeypatch.setenv(

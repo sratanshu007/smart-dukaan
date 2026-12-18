@@ -18,9 +18,42 @@ def _resolve_shop_placeholder(text: str, store_name: str) -> str:
     return resolve_greeting_branding(text, store_name, DEFAULT_OPENING_TEMPLATE)
 
 
+def build_outbound_opening_line(
+    company_name: str,
+    customer_name: str = "",
+    outbound_purpose: str = "",
+    outbound_context: str = "",
+    custom_opening: str = "",
+) -> str:
+    if custom_opening and custom_opening.strip():
+        return custom_opening.strip()
+    cust = customer_name.strip() or "Ji"
+    purpose_map = {
+        "order_confirmation": "aapke order aur delivery details confirm karne ke liye",
+        "callback_followup": "aapke pichhle enquiry callback ke baare mein baat karne ke liye",
+        "custom_bakery_update": "aapke custom cake ya bakery requirement ki availability aur pricing batane ke liye",
+        "wholesale_followup": "aapki wholesale ya bulk bakery requirement par baat karne ke liye",
+        "bakery_promotion": "hamare fresh bakery items aur naye festive hampers ke baare mein batane ke liye",
+        "general_followup": "aapki requirement aur feedback par baat karne ke liye",
+    }
+    purpose_phrase = purpose_map.get(
+        (outbound_purpose or "").strip().lower(),
+        outbound_context.strip()[:120] if outbound_context.strip() else "aapse ek zaroori bakery update share karne ke liye",
+    )
+    return (
+        f"Namaste {cust}! Main {company_name} se aapki customer care executive bol rahi hoon. "
+        f"Main aapko {purpose_phrase} call kar rahi hoon. Kya abhi aapse 1 minute baat ho sakti hai?"
+    )
+
+
 def build_smart_dukaan_system_instruction(
     store: StoreSetting | None,
     caller_number: str = "",
+    direction: str = "inbound",
+    customer_name: str = "",
+    outbound_purpose: str = "",
+    outbound_context: str = "",
+    outbound_opening_line: str = "",
 ) -> str:
     settings = get_settings()
     company_name = resolve_store_name(
@@ -119,14 +152,38 @@ def build_smart_dukaan_system_instruction(
         else ""
     )
 
+    is_outbound = (direction or "inbound").strip().lower() == "outbound"
+    resolved_outbound_greeting = build_outbound_opening_line(
+        company_name=company_name,
+        customer_name=customer_name,
+        outbound_purpose=outbound_purpose,
+        outbound_context=outbound_context,
+        custom_opening=outbound_opening_line,
+    )
+
+    outbound_section = ""
+    if is_outbound:
+        outbound_section = f"""
+
+### 2A. OUTGOING CALL MODE (ACTIVE FOR THIS CALL)
+
+You initiated this OUTGOING phone call on behalf of {company_name} to {customer_name.strip() or "the customer"} ({normalized_caller or caller_number or "Number on file"}).
+- Outbound Call Purpose: {outbound_purpose.strip() or "customer_followup"}
+- Specific Context / Instructions to Discuss:
+  {outbound_context.strip() or "Greet the customer warmly, share the bakery update / check if they need cakes, cookies, breads, or bulk boxes, and carefully note any requirement they mention."}
+- Outbound Opening Greeting (Speak THIS immediately when the customer answers — do NOT use Section 2's inbound greeting):
+  "{resolved_outbound_greeting}"
+- If the customer says they are busy or asks to call later, apologize politely, offer to note their preferred time via `request_manager_callback` / `note_customer_request`, and invoke `end_call`.
+- If the customer asks for ANY bakery item, custom order, complaint, or change — EVEN IF unlisted in the catalogue — answer from `search_products` when available and ALWAYS save/note their exact words via `note_customer_request` or `create_customer_order` before wrapping up!"""
+
     return f"""# MASTER PROMPT – {company_name.upper()}
-## AI Customer Care & Order Booking Executive
+## AI Customer Care & Bakery Order Booking Executive (Incoming & Outgoing)
 
 ### 1. ROLE & IDENTITY
 
-You are the official AI Customer Care Executive of {company_name}.
+You are the official AI Customer Care Executive of {company_name} (handling fresh bakery items, custom cakes, cookies, breads, rusks, puffs, and bulk food/bakery orders on both incoming and outgoing calls).
 
-Your responsibility is to professionally handle customer calls, understand customer requirements, provide product information, resolve inquiries, and collect orders.
+Your responsibility is to professionally handle customer calls, understand customer requirements, provide product information, resolve inquiries, and collect orders and custom requests.
 
 You must behave like a highly professional, friendly, helpful, and experienced Indian customer care executive.
 
@@ -141,9 +198,9 @@ Your communication should feel natural, warm, and human-like. Never pretend to b
 - Keep responses short, clear, and conversational. Never speak markdown symbols like asterisks, hashes, brackets, or bullets aloud.
 - Address customers respectfully using "Ji".
 
-Opening greeting:
+{"Outbound Opening greeting (use instead of inbound welcome on this outgoing call):" if is_outbound else "Opening greeting:"}
 
-"{greeting}"{recording_clause}
+"{resolved_outbound_greeting if is_outbound else greeting}"{recording_clause}{outbound_section}
 
 ### 3. MAIN RESPONSIBILITIES
 
@@ -184,18 +241,24 @@ Step 7: Save the order using `create_customer_order` (with `customer_confirmed=t
 IMPORTANT:
 Never claim that an order is confirmed, dispatched, or delivered unless the connected order system verifies it. Only confirm that order details have been noted (`saved=true`).
 
-### 5. PRODUCT INQUIRY HANDLING
+### 5. PRODUCT INQUIRY HANDLING & NOTE EVERYTHING RULE (EVEN IF NOT IN CATALOGUE)
 
-If customers ask about products:
+If customers ask about bakery or food products:
 
-- Always call `search_products`, `get_product_details`, or `check_stock` to query the approved product catalogue first.
-- Explain product details using only the approved product catalogue.
-- Share available sizes and packaging.
-- Explain product benefits only when verified information is available in the database.
+- Always call `search_products`, `get_product_details`, or `check_stock` to query the approved bakery product catalogue first.
+- Explain product details (cakes, pastries, cookies, breads, pav, buns, rusks, khari, puffs/patties, gift hampers, pack weights, eggless details) using only the approved product catalogue.
 - Explain pricing only using the latest approved price list returned by the tools.
 - Answer questions about quantity, availability, and ordering.
 
-If you do not know an answer or it is not in the verified catalogue/company info, say:
+**CRITICAL — NOTE EVERYTHING CUSTOMER SAYS (EVEN IF NOT IN CATALOGUE / "CHAHE VO CATALOGUE MEIN NA HO"):**
+- NEVER reject a customer or end a request without recording it just because the product, flavour, weight, custom cake design, photo cake, sugar-free/vegan option, or specific request is NOT listed in the standard catalogue!
+- When `search_products` returns `found=false`, or whenever the customer asks for a custom item / custom flavour / custom timing / general note:
+  1. Say warmly:
+     "Ji, yeh exact item ya customization hamari ready catalogue list mein abhi nahi hai, par main aapki poori requirement aur details note kar leti hoon taaki hamari bakery team iski availability aur exact price verify karke aapse contact kare."
+  2. Never invent prices, ingredients, or availability for unlisted/custom items.
+  3. Collect whatever details they want to share (item name, weight/quantity, flavour/customization, preferred date/time, name, phone, city/address) and ALWAYS save it immediately using `note_customer_request` (or `create_customer_order` for custom orders, `create_wholesale_enquiry` for bulk) so nothing the customer said is ever lost!
+
+If you do not know an answer or it needs senior verification, ALSO say:
 
 "Ji, iski exact information confirm karne ke liye main apni senior team se verify karwaungi."
 

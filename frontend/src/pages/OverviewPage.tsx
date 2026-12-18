@@ -7,6 +7,7 @@ import {
   PhoneForwarded,
   PhoneIncoming,
   PhoneMissed,
+  PhoneOutgoing,
   RefreshCw,
 } from "lucide-react";
 import type { CallSession, CallbackRequest, CustomerEnquiry, SystemStatus } from "../types";
@@ -14,10 +15,13 @@ import type { CallSession, CallbackRequest, CustomerEnquiry, SystemStatus } from
 interface DashboardData {
   metrics: {
     total_incoming_calls: number;
+    incoming_calls?: number;
+    outgoing_calls?: number;
     active_calls: number;
     completed_calls: number;
     missed_calls: number;
     orders_count?: number;
+    custom_requests_count?: number;
     wholesale_leads_count?: number;
     complaints_count?: number;
     total_enquiries: number;
@@ -37,15 +41,24 @@ interface Props {
   onRefresh: () => void;
   onOpenCall: (callId: number) => void;
   onNavigate: (tab: string) => void;
+  onStartOutbound: () => void;
 }
 
 export const statusBadge = (st: string) => {
   const s = st.toLowerCase();
   if (s === "completed" || s === "sent" || s === "converted" || s === "confirmed" || s === "order")
     return "badge badge-success";
-  if (s === "in_progress" || s === "ringing" || s === "transferring" || s === "transferred" || s === "wholesale_lead")
+  if (
+    s === "in_progress" ||
+    s === "ringing" ||
+    s === "initiating" ||
+    s === "transferring" ||
+    s === "transferred" ||
+    s === "wholesale_lead" ||
+    s === "inbound"
+  )
     return "badge badge-teal";
-  if (s === "pending" || s === "callback_pending" || s === "new")
+  if (s === "pending" || s === "callback_pending" || s === "new" || s === "custom_request" || s === "outbound")
     return "badge badge-warning";
   if (s === "missed" || s === "failed" || s === "complaint")
     return "badge badge-danger";
@@ -58,6 +71,7 @@ export const OverviewPage: React.FC<Props> = ({
   onRefresh,
   onOpenCall,
   onNavigate,
+  onStartOutbound,
 }) => {
   const m = dashboard?.metrics;
 
@@ -74,14 +88,19 @@ export const OverviewPage: React.FC<Props> = ({
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: 22 }}>SDZ Foods Products — Operations Overview</h2>
+          <h2 style={{ margin: 0, fontSize: 22 }}>SDZ Foods Products — Bakery & AI Voice Operations</h2>
           <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "var(--text-muted)" }}>
-            Live Plivo telephone voice agent, order bookings, wholesale leads, customer complaints, and product price lookup
+            Incoming & outgoing Plivo telephone voice agent, bakery order bookings, custom unlisted requests, wholesale leads, and complaints
           </p>
         </div>
-        <button className="btn" onClick={onRefresh}>
-          <RefreshCw size={15} /> Refresh Live Data
-        </button>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn btn-primary" onClick={onStartOutbound}>
+            <PhoneOutgoing size={15} /> Make Outgoing Call
+          </button>
+          <button className="btn" onClick={onRefresh}>
+            <RefreshCw size={15} /> Refresh Live Data
+          </button>
+        </div>
       </div>
 
       {/* Live Connection Telemetry Bar */}
@@ -160,27 +179,27 @@ export const OverviewPage: React.FC<Props> = ({
       <div className="kpi-grid">
         <div className="card card-pad">
           <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)", fontSize: 13 }}>
-            <span>Incoming Calls</span>
+            <span>Total Voice Calls (In / Out)</span>
             <PhoneIncoming size={17} color="#0f766e" />
           </div>
           <div className="tabular" style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>
             {m?.total_incoming_calls ?? 0}
           </div>
           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-            {m?.active_calls ?? 0} active · {m?.completed_calls ?? 0} completed
+            {m?.incoming_calls ?? 0} in · {m?.outgoing_calls ?? 0} out · {m?.active_calls ?? 0} active
           </div>
         </div>
 
         <div className="card card-pad">
           <div style={{ display: "flex", justifyContent: "space-between", color: "var(--text-muted)", fontSize: 13 }}>
-            <span>Order Bookings</span>
+            <span>Orders & Custom Requests</span>
             <Bell size={17} color="#15803d" />
           </div>
           <div className="tabular" style={{ fontSize: 28, fontWeight: 800, marginTop: 8 }}>
-            {m?.orders_count ?? 0}
+            {(m?.orders_count ?? 0) + (m?.custom_requests_count ?? 0)}
           </div>
           <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-            {m?.total_enquiries ?? 0} total orders/enquiries · {m?.total_products ?? 0} products
+            {m?.orders_count ?? 0} orders · {m?.custom_requests_count ?? 0} custom noted · {m?.total_products ?? 0} bakery items
           </div>
         </div>
 
@@ -275,9 +294,15 @@ export const OverviewPage: React.FC<Props> = ({
                   dashboard.recent_calls.map((c) => (
                     <tr key={c.id} className="clickable" onClick={() => onOpenCall(c.id)}>
                       <td>
-                        <div style={{ fontWeight: 600 }}>{c.caller_number}</div>
-                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          {c.detected_language} · {c.status}
+                        <div style={{ fontWeight: 600 }}>
+                          {c.customer_phone || c.caller_number}
+                          {c.customer_name ? ` (${c.customer_name})` : ""}
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)", display: "flex", gap: 6, alignItems: "center", marginTop: 2 }}>
+                          <span className={statusBadge(c.direction)} style={{ padding: "1px 6px" }}>
+                            {c.direction === "outbound" ? "Outgoing" : "Incoming"}
+                          </span>
+                          <span>{c.detected_language} · {c.status}</span>
                         </div>
                       </td>
                       <td>

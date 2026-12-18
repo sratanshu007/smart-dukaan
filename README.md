@@ -1,16 +1,17 @@
 # SDZ Foods Products — AI Customer Care & Order Booking Executive
 
-Real-time bidirectional AI Calling Executive for **SDZ Foods Products**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
+Real-time bidirectional AI Calling Executive (Incoming & Outgoing) for **SDZ Foods Products — Bakery & Customer Care**, powered by **Google Gemini Live API (native audio)**, **Plivo Voice Streaming**, **Python FastAPI**, **PostgreSQL**, **Redis**, and a **React + TypeScript Admin Console**.
 
-> **Note:** Preloaded food products (`SDZ-*`, `is_demo_data=true`) are editable demo catalog entries for immediate testing and customization. Update the **Product Catalogue** tab in the Admin Dashboard with your approved SDZ Foods Products price list and pack sizes. External credentials (`GEMINI_API_KEY`, Plivo India KYC & DID, Meta WhatsApp Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live external delivery.
+> **Note:** Preloaded bakery products (`SDZ-CAK-*`, `SDZ-COK-*`, `SDZ-BRD-*`, `SDZ-RSK-*`, `SDZ-PUF-*`, `SDZ-HMP-*`, `is_demo_data=true`) are editable demo catalog entries for immediate testing and customization. Update the **Product Catalogue** tab in the Admin Dashboard with your approved bakery price list and pack weights. External credentials (`GEMINI_API_KEY`, Plivo India KYC & DID, Meta WhatsApp Cloud API, MSG91 DLT SMS) must be supplied in `.env` for live calls and notifications.
 
 ---
 
 ## Implemented Architecture
 
-1. **Incoming Phone Call Flow (`backend/app/api/plivo.py`, `backend/app/voice/call_bridge.py`)**
-   - Plivo invokes `POST /api/plivo/answer` (verified via `X-Plivo-Signature-V3` + idempotency tracking).
-   - FastAPI returns Plivo `<Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-l16;rate=16000">` XML connecting to `WS /api/plivo/ws/stream` (or graceful `<Speak>` + `<Dial>` manager fallback if Gemini is unconfigured).
+1. **Incoming & Outgoing Phone Call Flow (`backend/app/api/plivo.py`, `backend/app/voice/call_bridge.py`)**
+   - **Incoming Calls:** Plivo invokes `POST /api/plivo/answer` (verified via `X-Plivo-Signature-V3` + idempotency tracking) and connects bidirectional audio to Gemini Live.
+   - **Outgoing Calls:** Admin initiates an outgoing call from Dashboard (**Make Outgoing Call** / `POST /api/admin/calls/outbound` or **Call via AI** on any enquiry/callback) → backend calls Plivo `calls.create` (`ring_url` `/api/plivo/ring`, `answer_url` `/api/plivo/outbound-answer`, `hangup_url` `/api/plivo/hangup`) → when customer answers, Gemini Live greets specifically for that outgoing purpose.
+   - FastAPI returns Plivo `<Stream bidirectional="true" keepCallAlive="true" contentType="audio/x-l16;rate=16000">` XML connecting to `WS /api/plivo/ws/stream` (or graceful `<Speak>` fallback if Gemini is unconfigured).
    - **Audio Engineering (`backend/app/audio/dsp.py`, `jitter.py`)**:
      - Supports both `audio/x-l16;rate=16000` (wideband 16kHz PCM16 LE) and `audio/x-mulaw;rate=8000` (ITU-T G.711 μ-law).
      - Stateful Kaiser-windowed polyphase FIR resampling (`24kHz → 16kHz`, `24kHz → 8kHz`, `8kHz → 16kHz`) prevents chunk-boundary clicks.
@@ -19,10 +20,10 @@ Real-time bidirectional AI Calling Executive for **SDZ Foods Products**, powered
      - Uses official `google-genai` SDK (`client.aio.live.connect`, `v1beta`, `gemini-4-live` default with fallback candidates).
      - Natural Hindi, Hinglish, and English voice executive persona, barge-in interruption handling, sliding-window context compression, `GoAway` session resumption, and live function calling.
 
-2. **Database-Grounded SDZ Foods Tools (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
-   - `get_company_information`, `search_products`, `get_product_details`, `check_stock`, `calculate_order_total`, `create_customer_order`, `create_wholesale_enquiry`, `log_customer_complaint`, `request_manager_callback`, `transfer_to_manager`, `send_customer_whatsapp_summary`, and `end_call`.
-   - Approved product catalog lookup for pack sizes, shelf life, stock status, and verified pricing; computes order totals strictly from approved catalog prices without guessing.
-   - Dedicated structured flows for **Order Bookings** (personal/retail/wholesale/business + full delivery address & PIN), **Wholesale & Bulk Leads**, and **Customer Complaints**.
+2. **Database-Grounded Bakery Tools & Always-Note Fallback (`backend/app/tools/store_tools.py`, `backend/app/services/catalogue.py`)**
+   - `get_company_information`, `search_products`, `get_product_details`, `check_stock`, `calculate_order_total`, `create_customer_order`, `note_customer_request`, `create_wholesale_enquiry`, `log_customer_complaint`, `request_manager_callback`, `transfer_to_manager`, `send_customer_whatsapp_summary`, and `end_call`.
+   - Approved bakery catalog lookup (Cakes & Pastries, Cookies & Biscuits, Breads/Pav/Buns, Rusk & Khari, Puffs/Patties/Muffins, Festive Gift Hampers & Bulk Boxes) computes verified totals without guessing.
+   - **Always Note Any Request (Even Outside Catalogue):** Whenever a customer asks for a custom item, flavour, cake weight, or request NOT listed in the catalogue, `note_customer_request` (plus post-call fallback capture in `summary_service.py`) saves their full details and alerts the owner.
 
 3. **Human Escalation & Owner Notifications (`backend/app/services/plivo_service.py`, `notifications.py`)**
    - Live Plivo call transfer (`client.calls.transfer` → `<Dial>` manager phone) or automatic callback scheduling.

@@ -30,56 +30,85 @@ async def test_sdz_foods_catalog_prompt_orders_wholesale_and_complaints(monkeypa
         products = list(
             (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
         )
-        assert len(products) >= 20
+        assert len(products) >= 25
         categories = {p.category for p in products}
         assert {
-            "Spices & Masalas",
-            "Atta & Flours",
-            "Basmati & Daily Rice",
-            "Cooking Oils & Ghee",
-            "Pulses & Dals",
-            "Dry Fruits & Snacks",
+            "Cakes & Pastries",
+            "Cookies & Biscuits",
+            "Breads, Pav & Buns",
+            "Rusk & Khari",
+            "Puffs, Patties & Muffins",
+            "Gift Hampers & Bulk Boxes",
         }.issubset(categories)
 
-        # Approved pricing & pack size retrieval
+        # Approved pricing & pack weight retrieval
         search_res = await execute_gemini_tool(
             "search_products",
-            {"query": "Haldi Turmeric Powder"},
+            {"query": "Chocolate Truffle Cake"},
             ToolRuntimeContext(),
         )
         assert search_res["found"] is True
-        assert any("Haldi" in p["name"] and p["approved_price_inr"] > 0 for p in search_res["products"])
+        assert any("Truffle Cake" in p["name"] and p["approved_price_inr"] > 0 for p in search_res["products"])
 
         det = await execute_gemini_tool(
             "get_product_details",
-            {"product_name_or_sku": "SDZ-SPC-001"},
+            {"product_name_or_sku": "SDZ-CAK-001"},
             ToolRuntimeContext(),
         )
         assert det["found"] is True
-        assert det["product"]["approved_price_inr"] == 140.0
+        assert det["product"]["approved_price_inr"] == 495.0
 
         # Order total calculation works only for verified catalog items
         tot_ok = await calculate_order_total(
             db,
             items=[
-                {"product_name_or_sku": "SDZ-SPC-001", "quantity": 3},
-                {"product_name_or_sku": "SDZ-ATT-001", "quantity": 2},
+                {"product_name_or_sku": "SDZ-CAK-001", "quantity": 2},
+                {"product_name_or_sku": "SDZ-COK-001", "quantity": 3},
             ],
         )
         assert tot_ok["verified_total_available"] is True
-        assert tot_ok["order_total_inr"] == 1220.0
+        assert tot_ok["order_total_inr"] == 1395.0
 
         tot_missing = await calculate_order_total(
             db,
-            items=[{"product_name_or_sku": "NonExistent Spice Mix", "quantity": 2}],
+            items=[{"product_name_or_sku": "Sugar Free Mango Theme Cake", "quantity": 1}],
         )
         assert tot_missing["verified_total_available"] is False
+
+        # Even if item is NOT in catalog, note_customer_request records it & alerts owner
+        miss_search = await execute_gemini_tool(
+            "search_products",
+            {"query": "Gluten Free Sugar Free Pinata Cake"},
+            ToolRuntimeContext(),
+        )
+        assert miss_search["found"] is False
+        assert "note_customer_request" in miss_search["message"]
+
+        noted_res = await execute_gemini_tool(
+            "note_customer_request",
+            {
+                "customer_name": "Riya Mehta",
+                "phone_number": "+919876500111",
+                "requested_item": "2 kg Gluten-Free Sugar-Free Mango Pinata Cake",
+                "quantity_text": "1 custom 2 kg cake",
+                "request_summary": "Needs sugar-free gluten-free mango pinata cake for Saturday 6 PM birthday with 'Happy Birthday Riya'",
+                "preferred_date_or_time": "Saturday 6 PM",
+                "delivery_city_or_address": "Swaroop Nagar, Kanpur",
+                "customization_or_notes": "Eggless, Sugar-free, Custom name message",
+                "request_type": "custom_order",
+            },
+            ToolRuntimeContext(caller_number="+919876500111"),
+        )
+        assert noted_res["saved"] is True
+        assert noted_res["noted"] is True
+        assert noted_res["in_catalog"] is False
+        assert noted_res["enquiry_id"].startswith("SDZ-")
 
         info = await get_store_information(db)
         assert info["company_name"] == "SDZ Foods Products"
         assert info["opening_hours"]
 
-        # Verify SDZ Foods Master Prompt content
+        # Verify SDZ Foods Master Prompt content (inbound & outbound)
         store = await db.get(StoreSetting, 1)
         prompt = build_smart_dukaan_system_instruction(store, caller_number="+919876543210")
         assert (
@@ -87,12 +116,24 @@ async def test_sdz_foods_catalog_prompt_orders_wholesale_and_complaints(monkeypa
             "Main aapki customer care executive hoon. "
             "Batayein, main aapki kya sahayata kar sakti hoon?"
         ) in prompt
+        assert "CHAHE VO CATALOGUE MEIN NA HO" in prompt
         assert "Ji, maine aapki order details note kar li hain. Hamari team order availability aur final confirmation ke liye aapse contact karegi." in prompt
         assert "Ji, bulk order ke liye hamari sales team aapko special pricing aur available options ke baare mein guide karegi." in prompt
         assert "Ji, aapko hui pareshani ke liye humein khed hai." in prompt
         assert "Never collect OTP, passwords, PIN/CVV, or confidential banking information." in prompt
         assert "SDZ Foods Products se judne ke liye aapka bahut-bahut dhanyavaad." in prompt
         assert "+919876543210" in prompt
+
+        outbound_prompt = build_smart_dukaan_system_instruction(
+            store,
+            caller_number="+919876500111",
+            direction="outbound",
+            customer_name="Riya Mehta",
+            outbound_purpose="custom_bakery_update",
+            outbound_context="Confirm 2 kg mango theme cake availability for Saturday 6 PM",
+        )
+        assert "OUTGOING CALL MODE (ACTIVE FOR THIS CALL)" in outbound_prompt
+        assert "Namaste Riya Mehta! Main SDZ Foods Products se aapki customer care executive bol rahi hoon." in outbound_prompt
 
         # Section 4: Order Booking
         ctx = ToolRuntimeContext(caller_number="+919876543210")
@@ -101,8 +142,8 @@ async def test_sdz_foods_catalog_prompt_orders_wholesale_and_complaints(monkeypa
             ctx=ctx,
             customer_name="Amit Tiwari",
             phone_number="+919876543210",
-            product_name="SDZ-SPC-001",
-            quantity=5,
+            product_name="SDZ-CAK-001",
+            quantity=2,
             order_purpose="retail",
             delivery_address="42/10 Ashok Nagar",
             city="Kanpur",
@@ -112,18 +153,18 @@ async def test_sdz_foods_catalog_prompt_orders_wholesale_and_complaints(monkeypa
         )
         assert ord_res["saved"] is True
         assert ord_res["order_request_id"].startswith("SDZ-")
-        assert ord_res["verified_total_inr"] == 700.0
+        assert ord_res["verified_total_inr"] == 990.0
         assert all(n["status"] == "pending" for n in ord_res["notifications"])
 
         # Section 6: Wholesale Lead
         ws_res = await create_wholesale_enquiry(
             db,
             ctx=ToolRuntimeContext(caller_number="+919876543211"),
-            business_name="Gupta Kirana Bhandar",
+            business_name="Gupta Bakery & Mart",
             customer_name="Suresh Gupta",
             phone_number="+919876543211",
-            product_requirement="Chakki Atta 10kg and Mustard Oil 5L",
-            approximate_quantity="50 sacks atta + 40 jars oil",
+            product_requirement="Butter Jeera Cookies and Elaichi Rusk Wholesale Cartons",
+            approximate_quantity="20 cartons (5 kg each)",
             delivery_city="Lucknow",
         )
         assert ws_res["saved"] is True
@@ -180,7 +221,7 @@ async def test_sdz_foods_catalog_prompt_orders_wholesale_and_complaints(monkeypa
         assert saved_order.delivery_city == "Kanpur"
         assert saved_order.delivery_pincode == "208012"
         assert saved_order.order_purpose == "retail"
-        assert float(saved_order.estimated_total_inr) == 700.0
+        assert float(saved_order.estimated_total_inr) == 990.0
 
 
 async def test_legacy_brands_and_catalogs_upgrade_cleanly_to_sdz_foods(monkeypatch) -> None:
@@ -210,6 +251,21 @@ async def test_legacy_brands_and_catalogs_upgrade_cleanly_to_sdz_foods(monkeypat
                 is_active=True,
             )
         )
+        db.add(
+            Product(
+                sku="SDZ-SPC-001",
+                name="Old Grocery Spice Demo",
+                brand="SDZ Foods",
+                model="500g",
+                category="Spices & Masalas",
+                price_inr=Decimal("160"),
+                final_price_inr=Decimal("140"),
+                stock_quantity=10,
+                in_stock=True,
+                is_demo_data=True,
+                is_active=True,
+            )
+        )
         await db.commit()
 
         await ensure_seed_data(db)
@@ -217,13 +273,17 @@ async def test_legacy_brands_and_catalogs_upgrade_cleanly_to_sdz_foods(monkeypat
         store = await db.get(StoreSetting, 1)
         assert store is not None
         assert store.store_name == "SDZ Foods Products"
-        assert "SDZ" in store.brands_dealt_in or "Spices" in store.brands_dealt_in
+        assert "Cakes" in store.brands_dealt_in or "Bakery" in store.brands_dealt_in
         assert "Main aapki customer care executive hoon" in store.greeting_text
 
         old_dd = (
             await db.execute(select(Product).where(Product.sku == "DD-APP-001"))
         ).scalar_one_or_none()
         assert old_dd is None
+        old_spice = (
+            await db.execute(select(Product).where(Product.sku == "SDZ-SPC-001"))
+        ).scalar_one_or_none()
+        assert old_spice is None
 
     for legacy_name in ("Smart Dukaan", "Shree DM Electric Company", "Diffic Digital", "Deific Digital"):
         monkeypatch.setenv("STORE_NAME", legacy_name)
@@ -249,6 +309,7 @@ async def test_gemini_tool_declarations_and_additive_schema_upgrade() -> None:
         "create_customer_order",
         "create_wholesale_enquiry",
         "log_customer_complaint",
+        "note_customer_request",
         "request_manager_callback",
         "transfer_to_manager",
         "send_customer_whatsapp_summary",
@@ -278,7 +339,17 @@ async def test_gemini_tool_declarations_and_additive_schema_upgrade() -> None:
         cols_notif = await conn.run_sync(
             lambda sc: {c["name"] for c in inspect(sc).get_columns("notification_deliveries")}
         )
-    assert {"call_classification", "ended_by_ai", "end_call_reason"}.issubset(cols_call)
+    assert {
+        "customer_phone",
+        "outbound_purpose",
+        "outbound_context",
+        "plivo_request_uuid",
+        "related_enquiry_id",
+        "related_callback_id",
+        "call_classification",
+        "ended_by_ai",
+        "end_call_reason",
+    }.issubset(cols_call)
     assert {
         "order_purpose",
         "business_name",

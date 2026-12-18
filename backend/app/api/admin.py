@@ -29,11 +29,20 @@ from app.db.models import (
     StoreSetting,
 )
 from app.services.catalogue import format_inr, search_products_db, serialize_product
+from uuid import uuid4
+
 from app.services.notifications import (
     attempt_delivery,
     enqueue_and_dispatch_owner_notifications,
+    normalize_indian_phone,
 )
-from app.services.plivo_service import probe_plivo_connection
+from app.services.plivo_service import (
+    hangup_live_call,
+    initiate_plivo_outbound_call,
+    probe_plivo_connection,
+)
+from app.services.summary_service import finalize_call_session
+from app.voice.prompts import build_outbound_opening_line
 from app.voice.call_bridge import PlivoGeminiCallBridge
 from app.voice.gemini_live import (
     SUPPORTED_LIVE_MODELS,
@@ -55,11 +64,11 @@ class ProductCreate(BaseModel):
     category: str = Field(min_length=2, max_length=80)
     price_inr: float = Field(default=0, ge=0)
     discount_percent: float = Field(default=0, ge=0, le=95)
-    discount_label: str = "Custom Scope & Quote"
+    discount_label: str = "Bakery Approved Price"
     stock_quantity: int = Field(default=1, ge=0)
     specifications: dict[str, Any] = Field(default_factory=dict)
     description: str = ""
-    warranty: str = "Ongoing Team Support Options"
+    warranty: str = "Best within 48 hours / per label"
     highlights: list[str] = Field(default_factory=list)
 
 
@@ -116,6 +125,18 @@ class CallbackStatusUpdate(BaseModel):
     notes: str | None = None
 
 
+class OutboundCallCreate(BaseModel):
+    to_number: str = Field(min_length=10, max_length=32)
+    customer_name: str = ""
+    call_purpose: str = "order_confirmation"
+    context_note: str = ""
+    opening_line: str = ""
+    related_enquiry_id: int | None = None
+    related_callback_id: int | None = None
+    ring_timeout: int = Field(default=45, ge=15, le=120)
+    max_duration_seconds: int = Field(default=900, ge=60, le=3600)
+
+
 # ---------------------------------------------------------------------------
 # Serializers
 # ---------------------------------------------------------------------------
@@ -126,7 +147,18 @@ def _ser_call(c: CallSession) -> dict[str, Any]:
         "stream_id": c.stream_id,
         "caller_number": c.caller_number,
         "called_number": c.called_number,
+        "customer_name": getattr(c, "customer_name", "") or "",
+        "customer_phone": (
+            getattr(c, "customer_phone", "")
+            or (c.called_number if c.direction == "outbound" else c.caller_number)
+        ),
         "direction": c.direction,
+        "outbound_purpose": getattr(c, "outbound_purpose", "") or "",
+        "outbound_context": getattr(c, "outbound_context", "") or "",
+        "outbound_opening_line": getattr(c, "outbound_opening_line", "") or "",
+        "plivo_request_uuid": getattr(c, "plivo_request_uuid", None),
+        "related_enquiry_id": getattr(c, "related_enquiry_id", None),
+        "related_callback_id": getattr(c, "related_callback_id", None),
         "status": c.status,
         "detected_language": c.detected_language,
         "recording_consent_announced": c.recording_consent_announced,
@@ -373,6 +405,16 @@ async def get_dashboard_overview(
         ).scalar_one()
         or 0
     )
+    custom_requests_count = int(
+        (
+            await db.execute(
+                select(func.count(CustomerEnquiry.id)).where(
+                    CustomerEnquiry.lead_category == "custom_request"
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
     wholesale_leads_count = int(
         (
             await db.execute(
@@ -393,10 +435,26 @@ async def get_dashboard_overview(
         ).scalar_one()
         or 0
     )
+    incoming_calls_count = int(
+        (
+            await db.execute(
+                select(func.count(CallSession.id)).where(CallSession.direction == "inbound")
+            )
+        ).scalar_one()
+        or 0
+    )
+    outgoing_calls_count = int(
+        (
+            await db.execute(
+                select(func.count(CallSession.id)).where(CallSession.direction == "outbound")
+            )
+        ).scalar_one()
+        or 0
+    )
 
     active_calls_res = await db.execute(
         select(CallSession)
-        .where(CallSession.status.in_(["ringing", "in_progress", "transferring"]))
+        .where(CallSession.status.in_(["initiating", "ringing", "in_progress", "transferring"]))
         .order_by(desc(CallSession.started_at))
         .limit(10)
     )
@@ -413,10 +471,13 @@ async def get_dashboard_overview(
     return {
         "metrics": {
             "total_incoming_calls": total_calls,
+            "incoming_calls": incoming_calls_count,
+            "outgoing_calls": outgoing_calls_count,
             "active_calls": active_calls_count,
             "completed_calls": completed_calls_count,
             "missed_calls": missed_calls_count,
             "orders_count": orders_count,
+            "custom_requests_count": custom_requests_count,
             "wholesale_leads_count": wholesale_leads_count,
             "complaints_count": complaints_count,
             "total_enquiries": enq_count,
@@ -434,20 +495,23 @@ async def get_dashboard_overview(
 @router.get("/calls")
 async def list_calls(
     status: str | None = Query(default=None),
+    direction: str | None = Query(default=None),
     search: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     _: AdminUser = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     stmt = select(CallSession).order_by(desc(CallSession.started_at))
+    if direction and direction in {"inbound", "outbound", "diagnostic"}:
+        stmt = stmt.where(CallSession.direction == direction)
     if status and status != "all":
         if status == "active":
             stmt = stmt.where(
-                CallSession.status.in_(["ringing", "in_progress", "transferring"])
+                CallSession.status.in_(["initiating", "ringing", "in_progress", "transferring"])
             )
         elif status == "completed":
             stmt = stmt.where(CallSession.status.in_(["completed", "transferred"]))
-        elif status in {"order", "wholesale_lead", "complaint", "inquiry"}:
+        elif status in {"order", "custom_request", "wholesale_lead", "complaint", "inquiry"}:
             stmt = stmt.where(CallSession.call_classification == status)
         else:
             stmt = stmt.where(CallSession.status == status)
@@ -455,11 +519,118 @@ async def list_calls(
         like = f"%{search.strip()}%"
         stmt = stmt.where(
             (CallSession.caller_number.ilike(like))
+            | (CallSession.called_number.ilike(like))
+            | (CallSession.customer_phone.ilike(like))
+            | (CallSession.customer_name.ilike(like))
             | (CallSession.ai_summary.ilike(like))
             | (CallSession.call_uuid.ilike(like))
         )
     res = await db.execute(stmt.limit(limit))
     return {"calls": [_ser_call(c) for c in res.scalars().all()]}
+
+
+@router.post("/calls/outbound")
+async def start_outbound_call(
+    body: OutboundCallCreate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    settings = get_settings()
+    target_e164 = normalize_indian_phone(body.to_number, with_plus=True)
+    if not target_e164:
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter a valid 10-digit Indian mobile number or E.164 number (+91XXXXXXXXXX).",
+        )
+
+    store = await db.get(StoreSetting, 1)
+    company_name = resolve_store_name(store.store_name if store else None, settings.store_name)
+    opening_line = build_outbound_opening_line(
+        company_name=company_name,
+        customer_name=body.customer_name,
+        outbound_purpose=body.call_purpose,
+        outbound_context=body.context_note,
+        custom_opening=body.opening_line,
+    )
+    from_num = normalize_indian_phone(settings.plivo_phone_number, with_plus=True) or settings.plivo_phone_number or "Plivo-DID"
+
+    sess = CallSession(
+        call_uuid=f"pending-out-{uuid4().hex[:12]}",
+        caller_number=from_num,
+        called_number=target_e164,
+        customer_name=body.customer_name.strip(),
+        customer_phone=target_e164,
+        direction="outbound",
+        outbound_purpose=body.call_purpose.strip() or "order_confirmation",
+        outbound_context=body.context_note.strip(),
+        outbound_opening_line=opening_line,
+        related_enquiry_id=body.related_enquiry_id,
+        related_callback_id=body.related_callback_id,
+        status="initiating",
+        gemini_model_used=store.gemini_model if store else settings.gemini_live_model,
+    )
+    db.add(sess)
+    await db.commit()
+    await db.refresh(sess)
+
+    plivo_res = await initiate_plivo_outbound_call(
+        to_number=target_e164,
+        outbound_call_id=sess.id,
+        ring_timeout=body.ring_timeout,
+        time_limit=body.max_duration_seconds,
+    )
+    if not plivo_res.get("initiated"):
+        err_msg = str(plivo_res.get("error") or "Plivo outbound call failed")
+        sess.status = "failed"
+        sess.error_message = err_msg
+        sess.ended_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(sess)
+        status_code = 400 if "required" in err_msg.lower() or "public_base_url" in err_msg.lower() else 502
+        raise HTTPException(status_code=status_code, detail=err_msg)
+
+    req_uuid = plivo_res.get("request_uuid")
+    if req_uuid:
+        sess.plivo_request_uuid = str(req_uuid)
+        sess.call_uuid = str(req_uuid)
+    sess.status = "ringing"
+    await db.commit()
+    await db.refresh(sess)
+
+    await state_store.publish_event(
+        "call_ringing",
+        {
+            "call_session_id": sess.id,
+            "call_uuid": sess.call_uuid,
+            "customer_phone": sess.customer_phone,
+            "direction": "outbound",
+        },
+    )
+    return {
+        "initiated": True,
+        "call": _ser_call(sess),
+        "plivo_request_uuid": req_uuid,
+        "opening_line_preview": opening_line,
+    }
+
+
+@router.post("/calls/{call_id}/hangup")
+async def cancel_or_hangup_call(
+    call_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    sess = await db.get(CallSession, call_id)
+    if sess is None:
+        raise HTTPException(status_code=404, detail="Call session not found")
+    target_uuid = sess.call_uuid
+    if target_uuid.startswith("pending-out-") and sess.plivo_request_uuid:
+        target_uuid = sess.plivo_request_uuid
+    res = await hangup_live_call(target_uuid)
+    if res.get("hung_up"):
+        await finalize_call_session(sess.id, hangup_cause="ADMIN_HANGUP")
+        await db.refresh(sess)
+    return {"hangup_result": res, "call": _ser_call(sess)}
 
 
 @router.get("/calls/{call_id}")
@@ -612,18 +783,18 @@ async def send_test_notification(
         whatsapp_number="+919999999999",
         requirement_type="Order (Personal)",
         order_purpose="personal",
-        product_interested="SDZ Pure Haldi (Turmeric) Powder 500g",
-        quantity=4,
-        quantity_text="4 packs (500g each)",
-        unit_price_inr=Decimal("140.00"),
-        estimated_total_inr=Decimal("560.00"),
+        product_interested="SDZ Eggless Belgian Chocolate Truffle Cake 500g",
+        quantity=2,
+        quantity_text="2 boxes (500g each)",
+        unit_price_inr=Decimal("495.00"),
+        estimated_total_inr=Decimal("990.00"),
         delivery_location="12/45 Civil Lines",
         delivery_city="Lucknow",
         delivery_state="Uttar Pradesh",
         delivery_pincode="226001",
         lead_category="order",
-        requirement="4 packs SDZ Haldi Powder 500g -> Civil Lines, Lucknow",
-        ai_summary="Diagnostic test order request triggered from SDZ Foods Products Admin Console.",
+        requirement="2 boxes SDZ Chocolate Truffle Cake 500g -> Civil Lines, Lucknow",
+        ai_summary="Diagnostic test bakery order request triggered from SDZ Foods Products Admin Console.",
         action_required="SDZ Foods team: verify availability & confirm order",
         callback_requested=True,
         customer_confirmed=True,

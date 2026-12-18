@@ -128,10 +128,12 @@ export const DiagnosticsPage: React.FC<Props> = ({ status, onRefreshStatus }) =>
   };
 
   const endpoints = [
-    { label: "Plivo Answer Webhook (POST)", value: `${publicUrl}/api/plivo/answer` },
-    { label: "Plivo Hangup Webhook (POST)", value: `${publicUrl}/api/plivo/hangup` },
+    { label: "Incoming Call Answer Webhook (POST)", value: `${publicUrl}/api/plivo/answer` },
+    { label: "Outgoing Call Answer Webhook (POST)", value: `${publicUrl}/api/plivo/outbound-answer` },
+    { label: "Outgoing Ring Status Webhook (POST)", value: `${publicUrl}/api/plivo/ring` },
+    { label: "Call Hangup / Missed Webhook (POST)", value: `${publicUrl}/api/plivo/hangup` },
     {
-      label: "Plivo Media Stream WebSocket",
+      label: "Plivo Bidirectional Audio WebSocket",
       value: `${publicUrl.replace(/^http/, "ws")}/api/plivo/ws/stream`,
     },
   ];
@@ -206,7 +208,25 @@ export const DiagnosticsPage: React.FC<Props> = ({ status, onRefreshStatus }) =>
                   ? status.plivo.compliance.public_base_url
                   : "Set PUBLIC_BASE_URL to https://... for live Plivo calls"}
               </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <CheckCircle2
+                  size={15}
+                  color={status?.plivo.compliance.outbound_ready ? "#15803d" : "#b45309"}
+                />
+                Outgoing PSTN + AI Calling:{" "}
+                {status?.plivo.compliance.outbound_ready
+                  ? "Ready (Plivo DID + HTTPS webhooks + Gemini Live active)"
+                  : "Requires PLIVO_AUTH_ID/TOKEN, PLIVO_PHONE_NUMBER, GEMINI_API_KEY & https:// PUBLIC_BASE_URL"}
+              </div>
             </div>
+          </div>
+
+          <div style={{ marginTop: 16, padding: 12, borderRadius: 10, background: "#f8fafc", border: "1px solid var(--border)", fontSize: 12.5, color: "var(--text-secondary)" }}>
+            <strong style={{ color: "var(--text-primary)" }}>How Incoming & Outgoing Calls Work:</strong>
+            <ol style={{ margin: "6px 0 0", paddingLeft: 18, display: "grid", gap: 4 }}>
+              <li><strong>Incoming:</strong> Customer dials <code>PLIVO_PHONE_NUMBER</code> → Plivo hits <code>/api/plivo/answer</code> → connects real-time Gemini Live voice & bakery catalogue.</li>
+              <li><strong>Outgoing:</strong> Click <em>Make Outgoing Call</em> in Calls or <em>Call via AI</em> on any order/callback → backend calls Plivo <code>calls.create</code> → customer picks up → Plivo hits <code>/api/plivo/outbound-answer</code> → AI greets specifically for that purpose and notes every customer response (even outside catalogue).</li>
+            </ol>
           </div>
         </div>
 
@@ -216,7 +236,7 @@ export const DiagnosticsPage: React.FC<Props> = ({ status, onRefreshStatus }) =>
             <h3 style={{ margin: 0, fontSize: 16 }}>Admin Audio Pipeline Diagnostic</h3>
           </div>
           <p style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 0 }}>
-            Diagnostic tool only (primary product is real PSTN telephone calls via Plivo). Streams 16kHz PCM16 over Plivo WebSocket JSON framing to test SDZ Foods Products' Hindi/Hinglish customer care, order booking, wholesale leads, complaint logging, and approved catalog lookups.
+            Diagnostic tool only (primary product is real incoming & outgoing PSTN telephone calls via Plivo). Streams 16kHz PCM16 over Plivo WebSocket JSON framing to test SDZ Foods Products Bakery Hindi/Hinglish customer care, order booking, custom request noting, complaint logging, and approved catalog lookups.
           </p>
 
           <div style={{ display: "flex", gap: 10, marginBottom: 14 }}>

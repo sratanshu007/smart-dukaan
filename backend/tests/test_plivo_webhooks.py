@@ -95,4 +95,67 @@ def test_plivo_signature_verification_and_idempotency(monkeypatch) -> None:
         assert "<Stream" not in fb_resp.text
         assert "SDZ Foods Products" in fb_resp.text
 
+        # 6. Outbound webhooks: /outbound-answer & /ring & missed /hangup
+        monkeypatch.setenv("GEMINI_API_KEY", "test_gemini_key")
+        get_settings.cache_clear()
+        out_form = {
+            "CallUUID": "call-outbound-201",
+            "RequestUUID": "req-outbound-201",
+            "From": "+912240011223",
+            "To": "+919811199988",
+        }
+        out_headers = _plivo_v3_headers(
+            "POST",
+            "http://testserver/api/plivo/outbound-answer",
+            "test_plivo_token_secret",
+            out_form,
+        )
+        out_resp = client.post("/api/plivo/outbound-answer", data=out_form, headers=out_headers)
+        assert out_resp.status_code == 200
+        assert "<Stream" in out_resp.text
+        assert "direction=outbound" in out_resp.text
+
+        # Unsigned outbound-answer rejected
+        unauth_out = client.post("/api/plivo/outbound-answer", data=out_form)
+        assert unauth_out.status_code == 403
+
+        # Missed outbound hangup updates session cleanly
+        hangup_form = {
+            "CallUUID": "call-outbound-missed-202",
+            "RequestUUID": "req-outbound-missed-202",
+            "CallStatus": "no-answer",
+            "HangupCause": "NO_ANSWER",
+        }
+        # First fire /outbound-answer or /ring for 202 so session exists, then hangup
+        ring_form = {
+            "CallUUID": "call-outbound-missed-202",
+            "RequestUUID": "req-outbound-missed-202",
+            "CallStatus": "ringing",
+        }
+        assert client.post("/api/plivo/outbound-answer", data={
+            "CallUUID": "call-outbound-missed-202",
+            "From": "+912240011223",
+            "To": "+919811100022",
+        }, headers=_plivo_v3_headers(
+            "POST", "http://testserver/api/plivo/outbound-answer", "test_plivo_token_secret", {
+                "CallUUID": "call-outbound-missed-202",
+                "From": "+912240011223",
+                "To": "+919811100022",
+            }
+        )).status_code == 200
+        assert client.post(
+            "/api/plivo/ring",
+            data=ring_form,
+            headers=_plivo_v3_headers(
+                "POST", "http://testserver/api/plivo/ring", "test_plivo_token_secret", ring_form
+            ),
+        ).status_code == 200
+        assert client.post(
+            "/api/plivo/hangup",
+            data=hangup_form,
+            headers=_plivo_v3_headers(
+                "POST", "http://testserver/api/plivo/hangup", "test_plivo_token_secret", hangup_form
+            ),
+        ).status_code == 200
+
     get_settings.cache_clear()

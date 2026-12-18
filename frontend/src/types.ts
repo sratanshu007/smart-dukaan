@@ -4,7 +4,15 @@ export interface CallSession {
   stream_id: string | null;
   caller_number: string;
   called_number: string;
+  customer_name?: string;
+  customer_phone?: string;
   direction: string;
+  outbound_purpose?: string;
+  outbound_context?: string;
+  outbound_opening_line?: string;
+  plivo_request_uuid?: string | null;
+  related_enquiry_id?: number | null;
+  related_callback_id?: number | null;
   status: string;
   detected_language: string;
   recording_consent_announced: boolean;
@@ -193,6 +201,7 @@ export interface SystemStatus {
       https_webhook_url_ready: boolean;
       public_base_url: string;
       signature_verification_enforced: boolean;
+      outbound_ready?: boolean;
       number_series_warning: string | null;
       india_requirements: Array<{
         code: string;

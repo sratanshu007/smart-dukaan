@@ -33,7 +33,7 @@ Do **not** assume an existing personal Indian mobile number (+91 98xxxxxxxx) can
 
 ---
 
-## 2. Plivo Application & Webhook Configuration
+## 2. Plivo Application & Webhook Configuration (Incoming & Outgoing)
 
 Once KYC is approved and an Indian Plivo DID is rented:
 
@@ -44,11 +44,16 @@ Once KYC is approved and an Indian Plivo DID is rented:
      # Set PUBLIC_BASE_URL=https://<your-subdomain>.ngrok-free.app in .env
      ```
    - *(Note: For real production Indian calls, deploy on an India Mumbai VPS/cloud instance to obey media anchoring.)*
-2. In Plivo Console → **Voice → Applications**, create an Application:
+2. **For Incoming Calls** — In Plivo Console → **Voice → Applications**, create an Application:
    - **Answer URL**: `https://<PUBLIC_BASE_URL>/api/plivo/answer` (`POST`)
    - **Hangup URL**: `https://<PUBLIC_BASE_URL>/api/plivo/hangup` (`POST`)
    - **Fallback Answer URL**: Optional secondary URL or voicemail
-3. Attach your rented Indian Plivo phone number to that Application.
+   - Attach your rented Indian Plivo phone number (`PLIVO_PHONE_NUMBER`) to that Application.
+3. **For Outgoing Calls** — No separate static app URL needed! When you trigger an outgoing call via Dashboard (**Calls → Make Outgoing Call** or **Enquiries → Call via AI**) or `POST /api/admin/calls/outbound`, the backend automatically passes:
+   - `answer_url`: `https://<PUBLIC_BASE_URL>/api/plivo/outbound-answer?outbound_call_id=...`
+   - `ring_url`: `https://<PUBLIC_BASE_URL>/api/plivo/ring?outbound_call_id=...`
+   - `hangup_url`: `https://<PUBLIC_BASE_URL>/api/plivo/hangup?outbound_call_id=...`
+   - Caller ID (`from_`): your approved `PLIVO_PHONE_NUMBER`. *(Use transactional/order/callback numbers per TRAI; promotional cold-calling in India requires TRAI `140` series + DND scrubbing.)*
 4. Keep `ALLOW_UNSIGNED_DEV_WEBHOOKS=false` in production so `X-Plivo-Signature-V3` verification protects every webhook.
 
 ---
@@ -95,8 +100,10 @@ Before signing off production readiness:
 - [ ] `GEMINI_API_KEY` valid and `gemini-4-live` reachable in `/api/admin/status`.
 - [ ] Plivo India account KYC approved, Indian DID assigned, `PUBLIC_BASE_URL` serving HTTPS/WSS from an India server.
 - [ ] `MANAGER_PHONE_NUMBER` and `OWNER_PHONE_NUMBER` configured in E.164 (`+91...`).
-- [ ] Dial the SDZ Foods Products Plivo number from a mobile phone:
+- [ ] Dial the SDZ Foods Products Plivo number from a mobile phone (Incoming Test):
   1. AI answers immediately with the exact Hindi/Hinglish greeting (`"Namaste! SDZ Foods Products mein aapka swagat hai. Main aapki customer care executive hoon. Batayein, main aapki kya sahayata kar sakti hoon?"`).
-  2. Ask *"Haldi powder 500g ka kya rate hai?"* → AI calls `search_products`, shares approved packaging & price, and never invents unverified specs.
-  3. Order booking flow → Ask to place an order → AI collects product, quantity, purpose (personal/retail/wholesale/business), name, phone, address, city, state, PIN code, calculates verified total via `calculate_order_total`, logs order request (`SDZ-10001+`) via `create_customer_order`, and never falsely claims dispatch.
-  4. Test wholesale inquiry (`create_wholesale_enquiry`) & complaint handling (`log_customer_complaint`) → Order/lead/complaint & owner alert status appear immediately in the SDZ Foods Products Admin Dashboard.
+  2. Ask *"Chocolate truffle cake 500g ka kya rate hai?"* → AI calls `search_products`, shares approved packaging & price, and never invents unverified specs.
+  3. Ask for something NOT in catalogue (e.g. *"2 kg sugar-free mango photo cake chahiye"*) → AI never rejects or guesses pricing; it calls `note_customer_request` to save the requirement & generate an owner alert.
+  4. Order booking, wholesale inquiry (`create_wholesale_enquiry`) & complaint handling (`log_customer_complaint`) → All records & owner alerts appear immediately in the Admin Dashboard.
+- [ ] Trigger an Outgoing Call from **Calls → Make Outgoing Call**:
+  1. Enter mobile number + context → Plivo dials from `PLIVO_PHONE_NUMBER` → on answer, AI introduces the bakery & call purpose cleanly and logs transcript, order/custom notes, and call summary.
