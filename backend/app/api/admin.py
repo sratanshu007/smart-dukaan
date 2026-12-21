@@ -43,13 +43,18 @@ from app.services.plivo_service import (
     probe_plivo_connection,
 )
 from app.services.summary_service import finalize_call_session
-from app.voice.prompts import build_outbound_opening_line
 from app.voice.call_bridge import PlivoGeminiCallBridge
+from app.voice.free_brain import (
+    SUPPORTED_FREE_LLM_PROVIDERS,
+    SUPPORTED_FREE_TTS_VOICES,
+    probe_free_voice_status,
+)
 from app.voice.gemini_live import (
     SUPPORTED_LIVE_MODELS,
     SUPPORTED_VOICES,
     probe_gemini_connection,
 )
+from app.voice.prompts import DEFAULT_AGENT_NAME, DEFAULT_EDITABLE_MASTER_PROMPT, build_outbound_opening_line
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -103,6 +108,17 @@ class StoreSettingUpdate(BaseModel):
     business_info: str | None = None
     greeting_text: str | None = None
     system_prompt_extra: str | None = None
+    custom_system_prompt: str | None = None
+    agent_name: str | None = None
+    voice_engine_mode: str | None = None
+    free_llm_provider: str | None = None
+    ollama_base_url: str | None = None
+    ollama_model: str | None = None
+    groq_api_key: str | None = None
+    groq_model: str | None = None
+    free_tts_provider: str | None = None
+    free_tts_voice: str | None = None
+    free_stt_language: str | None = None
     recording_notice_enabled: bool | None = None
     recording_notice_text: str | None = None
     gemini_model: str | None = None
@@ -337,6 +353,17 @@ def _ser_settings(s: StoreSetting) -> dict[str, Any]:
         "business_info": s.business_info,
         "greeting_text": s.greeting_text,
         "system_prompt_extra": s.system_prompt_extra,
+        "custom_system_prompt": (getattr(s, "custom_system_prompt", None) or DEFAULT_EDITABLE_MASTER_PROMPT),
+        "agent_name": (getattr(s, "agent_name", None) or DEFAULT_AGENT_NAME),
+        "voice_engine_mode": (getattr(s, "voice_engine_mode", None) or "free_demo"),
+        "free_llm_provider": (getattr(s, "free_llm_provider", None) or "auto"),
+        "ollama_base_url": (getattr(s, "ollama_base_url", None) or app_settings.ollama_base_url),
+        "ollama_model": (getattr(s, "ollama_model", None) or app_settings.ollama_model),
+        "groq_api_key": (getattr(s, "groq_api_key", None) or ""),
+        "groq_model": (getattr(s, "groq_model", None) or app_settings.groq_model),
+        "free_tts_provider": (getattr(s, "free_tts_provider", None) or "edge_tts"),
+        "free_tts_voice": (getattr(s, "free_tts_voice", None) or app_settings.free_tts_voice),
+        "free_stt_language": (getattr(s, "free_stt_language", None) or app_settings.free_stt_language),
         "recording_notice_enabled": s.recording_notice_enabled,
         "recording_notice_text": s.recording_notice_text,
         "gemini_model": s.gemini_model,
@@ -358,11 +385,14 @@ def _ser_settings(s: StoreSetting) -> dict[str, Any]:
 @router.get("/status")
 async def get_system_status(
     _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     settings = get_settings()
-    gemini_status, plivo_status = await asyncio.gather(
+    store = await db.get(StoreSetting, 1)
+    gemini_status, plivo_status, free_voice_status = await asyncio.gather(
         probe_gemini_connection(),
         probe_plivo_connection(),
+        probe_free_voice_status(store),
     )
     db_backend = (
         "postgresql"
@@ -377,6 +407,7 @@ async def get_system_status(
         },
         "gemini": gemini_status,
         "plivo": plivo_status,
+        "free_voice": free_voice_status,
         "notifications": {
             "whatsapp_configured": bool(
                 settings.whatsapp_access_token and settings.whatsapp_phone_number_id
@@ -1182,6 +1213,9 @@ async def get_store_settings(
         "settings": _ser_settings(store),
         "supported_models": SUPPORTED_LIVE_MODELS,
         "supported_voices": SUPPORTED_VOICES,
+        "supported_free_llm_providers": SUPPORTED_FREE_LLM_PROVIDERS,
+        "supported_free_tts_voices": SUPPORTED_FREE_TTS_VOICES,
+        "default_master_prompt": DEFAULT_EDITABLE_MASTER_PROMPT,
     }
 
 

@@ -11,6 +11,7 @@ from app.core.config import (
 )
 from app.core.security import hash_password
 from app.db.models import AdminUser, CustomerEnquiry, Product, StoreSetting
+from app.voice.prompts import DEFAULT_AGENT_NAME, DEFAULT_EDITABLE_MASTER_PROMPT
 
 logger = logging.getLogger(__name__)
 
@@ -347,6 +348,17 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
                 business_info=settings.store_business_info,
                 greeting_text=EXACT_AI_GREETING,
                 system_prompt_extra="",
+                custom_system_prompt=DEFAULT_EDITABLE_MASTER_PROMPT,
+                agent_name=DEFAULT_AGENT_NAME,
+                voice_engine_mode="free_demo",
+                free_llm_provider="auto",
+                ollama_base_url=settings.ollama_base_url,
+                ollama_model=settings.ollama_model,
+                groq_api_key=settings.groq_api_key,
+                groq_model=settings.groq_model,
+                free_tts_provider="edge_tts",
+                free_tts_voice=settings.free_tts_voice,
+                free_stt_language=settings.free_stt_language,
                 recording_notice_enabled=settings.recording_notice_enabled,
                 recording_notice_text=DEFAULT_RECORDING_NOTICE,
                 gemini_model=settings.gemini_live_model,
@@ -366,6 +378,10 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
         )
         if _is_old_greeting(existing_store.greeting_text):
             existing_store.greeting_text = EXACT_AI_GREETING
+        if not (getattr(existing_store, "custom_system_prompt", None) or "").strip():
+            existing_store.custom_system_prompt = DEFAULT_EDITABLE_MASTER_PROMPT
+        if not (getattr(existing_store, "agent_name", None) or "").strip():
+            existing_store.agent_name = DEFAULT_AGENT_NAME
         existing_store.address = resolve_store_address(
             existing_store.address, settings.store_address
         )

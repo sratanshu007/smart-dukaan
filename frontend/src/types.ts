@@ -206,6 +206,17 @@ export interface StoreSettings {
   business_info: string;
   greeting_text: string;
   system_prompt_extra: string;
+  custom_system_prompt?: string;
+  agent_name?: string;
+  voice_engine_mode?: string;
+  free_llm_provider?: string;
+  ollama_base_url?: string;
+  ollama_model?: string;
+  groq_api_key?: string;
+  groq_model?: string;
+  free_tts_provider?: string;
+  free_tts_voice?: string;
+  free_stt_language?: string;
   recording_notice_enabled: boolean;
   recording_notice_text: string;
   gemini_model: string;
@@ -230,6 +241,19 @@ export interface SystemStatus {
     status: string;
     message: string;
     available_live_candidates?: string[];
+  };
+  free_voice?: {
+    mode: string;
+    selected_llm_provider: string;
+    demo_builtin_ready: boolean;
+    groq_ready: boolean;
+    ollama_ready: boolean;
+    gemini_text_ready: boolean;
+    edge_tts_installed: boolean;
+    tts_provider: string;
+    tts_voice: string;
+    stt_provider: string;
+    stt_language: string;
   };
   plivo: {
     configured: boolean;

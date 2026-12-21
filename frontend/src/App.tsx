@@ -8,10 +8,12 @@ import {
   PhoneCall,
   Radio,
   Settings,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { apiRequest, clearToken, getToken, wsUrl } from "./api/client";
 import { CallsPage } from "./pages/CallsPage";
+import { DemoCallPage, type DemoCallDraft } from "./pages/DemoCallPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
 import { DistributorsPage } from "./pages/DistributorsPage";
 import { EnquiriesPage } from "./pages/EnquiriesPage";
@@ -33,7 +35,7 @@ export interface OutboundCallDraft {
   related_callback_id?: number | null;
 }
 
-type TabKey = "overview" | "distributors" | "calls" | "enquiries" | "products" | "settings" | "diagnostics";
+type TabKey = "overview" | "demo" | "distributors" | "calls" | "enquiries" | "products" | "settings" | "diagnostics";
 
 export const App: React.FC = () => {
   const [authedUser, setAuthedUser] = useState<string | null>(null);
@@ -41,12 +43,18 @@ export const App: React.FC = () => {
   const [tab, setTab] = useState<TabKey>("overview");
   const [selectedCallId, setSelectedCallId] = useState<number | null>(null);
   const [outboundDraft, setOutboundDraft] = useState<OutboundCallDraft | null>(null);
+  const [demoDraft, setDemoDraft] = useState<DemoCallDraft | null>(null);
   const [dashboard, setDashboard] = useState<any>(null);
   const [status, setStatus] = useState<SystemStatus | null>(null);
 
   const openOutboundDialer = (draft: OutboundCallDraft) => {
     setOutboundDraft(draft);
     setTab("calls");
+  };
+
+  const openFreeDemo = (draft: DemoCallDraft) => {
+    setDemoDraft(draft);
+    setTab("demo");
   };
 
   const loadOverviewAndStatus = async () => {
@@ -110,11 +118,12 @@ export const App: React.FC = () => {
 
   const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     { key: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
+    { key: "demo", label: "Free Voice Demo (₹0)", icon: <Sparkles size={17} /> },
     { key: "distributors", label: "Distributors (Priya)", icon: <Users size={17} /> },
     { key: "calls", label: "Calls & JSON Reports", icon: <PhoneCall size={17} /> },
     { key: "enquiries", label: "CB Orders & Complaints", icon: <Bell size={17} /> },
     { key: "products", label: "CB Rate List", icon: <Package size={17} /> },
-    { key: "settings", label: "AI & Company Settings", icon: <Settings size={17} /> },
+    { key: "settings", label: "Prompt & Free Settings", icon: <Settings size={17} /> },
     { key: "diagnostics", label: "Telephony & Audio", icon: <Radio size={17} /> },
   ];
 
@@ -166,15 +175,22 @@ export const App: React.FC = () => {
           <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
             <Activity size={16} color="#0f766e" />
             <span>
+              <strong>Free Demo:</strong>{" "}
+              <span style={{ color: "#0f766e", fontWeight: 600 }}>
+                Ready (₹0 · {status?.free_voice?.selected_llm_provider || "auto"} + {status?.free_voice?.tts_provider === "browser_tts" ? "Browser TTS" : "Edge/Browser TTS"})
+              </span>
+            </span>
+            <span style={{ color: "var(--border-strong)" }}>|</span>
+            <span>
               <strong>Gemini:</strong>{" "}
-              {status?.gemini.connected ? "Live Ready" : status?.gemini.status || "Pending Key"}
+              {status?.gemini.connected ? "Live Ready" : status?.gemini.status || "Optional"}
             </span>
             <span style={{ color: "var(--border-strong)" }}>|</span>
             <span>
               <strong>Plivo:</strong>{" "}
               {status?.plivo.connected
                 ? status.plivo.compliance.plivo_number || "Connected"
-                : status?.plivo.status || "Pending Setup"}
+                : status?.plivo.status || "Optional"}
             </span>
           </div>
 
@@ -205,10 +221,18 @@ export const App: React.FC = () => {
               }
             />
           )}
+          {tab === "demo" && (
+            <DemoCallPage
+              initialDraft={demoDraft}
+              onClearDraft={() => setDemoDraft(null)}
+              onOpenCallsTab={() => setTab("calls")}
+            />
+          )}
           {tab === "distributors" && (
             <DistributorsPage
               status={status}
               onOpenCallTab={() => setTab("calls")}
+              onOpenFreeDemo={openFreeDemo}
             />
           )}
           {tab === "calls" && (

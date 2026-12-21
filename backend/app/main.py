@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from app.api import admin as admin_router
 from app.api import auth as auth_router
+from app.api import free_demo as free_demo_router
 from app.api import plivo as plivo_router
 from app.core.config import BACKEND_DIR, ROOT_DIR, get_settings
 from app.core.redis_client import state_store
@@ -76,6 +77,7 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(plivo_router.router)
 app.include_router(admin_router.router)
+app.include_router(free_demo_router.router)
 
 
 @app.get("/api/health")

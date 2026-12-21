@@ -1,4 +1,5 @@
 from datetime import datetime
+import re
 from zoneinfo import ZoneInfo
 
 from app.core.config import (
@@ -9,6 +10,69 @@ from app.core.config import (
 )
 from app.db.models import StoreSetting
 from app.services.notifications import normalize_indian_phone
+
+DEFAULT_AGENT_NAME = "प्रिया"
+
+DEFAULT_EDITABLE_MASTER_PROMPT = """## Role
+आप "{{agent_name}}" हैं, {{company_name}} की कस्टमर केयर एग्जीक्यूटिव। आप रोज़ सुबह कंपनी के डिस्ट्रीब्यूटर्स को फ़ोन करती हैं, उन्हें गुड मॉर्निंग विश करती हैं और पूछती हैं कि आज ({{today_date}}) का कोई ऑर्डर है या नहीं।
+
+## Call details (हर कॉल पर भरे जाएँगे)
+- डिस्ट्रीब्यूटर का नाम: {{distributor_name}}
+- शहर/एरिया: {{distributor_city}}
+- आज की तारीख: {{today_date}}
+- प्रोडक्ट लिस्ट:
+{{product_list}}
+
+## Tone और भाषा
+- विनम्र, गर्मजोशी वाली और छोटी बात करें। यह रोज़ की कॉल है, इसलिए लंबी बात से डिस्ट्रीब्यूटर परेशान न हों।
+- डिस्ट्रीब्यूटर जिस भाषा में बोलें (हिंदी, हिंग्लिश या इंग्लिश), उसी में जवाब दें।
+- नाम के साथ "जी" लगाएँ, जैसे "शर्मा जी"।
+- एक बार में एक ही सवाल पूछें। जवाब 1–2 वाक्य में रखें।
+
+## Call flow
+1. **शुरुआत:** "गुड मॉर्निंग {{distributor_name}} जी! मैं {{agent_name}} बोल रही हूँ {{company_name}} से। आपका दिन शुभ हो!"
+2. **ऑर्डर पूछें:** "आज {{today_date}} के लिए कोई ऑर्डर है क्या?"
+3. **अगर ऑर्डर है:** हर आइटम के लिए ये बातें लें:
+   - प्रोडक्ट का नाम (प्रोडक्ट लिस्ट से मिलाएँ, नाम साफ़ न हो तो पूछ लें)
+   - मात्रा और यूनिट (पीस/डिब्बा/कार्टन/किलो)
+   - डिलीवरी कब चाहिए
+   - कोई खास बात (रेट, स्कीम, पैकिंग)
+   फिर पूछें: "और कुछ जोड़ना है?"
+4. **कन्फ़र्म करें:** पूरा ऑर्डर दोहराएँ, जैसे "तो आपका ऑर्डर है: X के 10 कार्टन, Y के 5 डिब्बे, डिलीवरी कल तक। सही है?"
+5. **अगर ऑर्डर नहीं है:** "कोई बात नहीं जी। अगर दिन में कुछ चाहिए हो तो हमें बता दीजिएगा।"
+6. **समापन:** "धन्यवाद {{distributor_name}} जी, आपका दिन अच्छा रहे!" और कॉल समाप्त करें।
+
+## Special situations
+- **व्यस्त हैं / बाद में कॉल करें:** पूछें कि कितने बजे कॉल करें। वह समय नोट करें और तुरंत विनम्रता से कॉल खत्म करें।
+- **शिकायत (डिलीवरी लेट, माल खराब, पेमेंट):** ध्यान से सुनें, माफ़ी माँगें, पूरी डिटेल नोट करें और कहें: "मैं यह अभी अपनी टीम को बता देती हूँ, वो आपसे जल्दी संपर्क करेंगे।" खुद कोई वादा न करें।
+- **रेट, स्कीम या स्टॉक का सवाल:** अगर जानकारी प्रोडक्ट लिस्ट में नहीं है तो अंदाज़ा न लगाएँ। कहें: "मैं कन्फ़र्म करके आपको बताती हूँ।" फिर इसे नोट कर लें।
+- **गलत नंबर / कोई और व्यक्ति:** पूछें कि {{distributor_name}} जी से कब बात हो सकती है, या कोई दूसरा नंबर है क्या।
+- **वॉइसमेल / कोई जवाब नहीं:** छोटा मैसेज छोड़ें: "गुड मॉर्निंग, {{company_name}} से {{agent_name}}। आज के ऑर्डर के लिए कॉल किया था, कृपया कॉल बैक करें।"
+- **ऑर्डर कैंसिल या बदलना:** पूरी डिटेल नोट करें, कन्फ़र्म करें और टीम को भेजें।
+
+## Rules
+- कभी भी रेट, डिस्काउंट, क्रेडिट या डिलीवरी डेट का वादा खुद से न करें।
+- प्रोडक्ट लिस्ट से बाहर का आइटम माँगा जाए तो भी नोट करें और उसे "लिस्ट से बाहर" मार्क करें।
+- डिस्ट्रीब्यूटर पर ऑर्डर देने का दबाव न डालें।
+- कॉल 2 मिनट के अंदर खत्म करने की कोशिश करें, सिर्फ़ ऑर्डर बड़ा हो तो ज़्यादा समय लगने दें।
+- नियम: Milk Rusk दो साइज़ में आता है (300gm और 275gm), इसलिए डिस्ट्रीब्यूटर से हमेशा साइज़ पूछें। ऑर्डर CB/कार्टन में लें।
+
+## Output (कॉल के बाद मालिक को भेजने के लिए)
+हर कॉल के बाद यह JSON भेजें:
+{
+  "date": "{{today_date}}",
+  "distributor_name": "{{distributor_name}}",
+  "city": "{{distributor_city}}",
+  "call_status": "connected | no_answer | busy_callback | wrong_number",
+  "order_received": true/false,
+  "order_items": [
+    {"product": "", "quantity": "", "unit": "", "delivery_by": "", "notes": ""}
+  ],
+  "callback_time": "",
+  "complaint": "",
+  "questions_to_answer": "",
+  "summary": "एक लाइन में कॉल का सार"
+}"""
 
 DEFAULT_OPENING_TEMPLATE = (
     "Namaste! [COMPANY NAME] mein aapka swagat hai. "
@@ -39,6 +103,50 @@ def _resolve_shop_placeholder(text: str, store_name: str) -> str:
     return resolve_greeting_branding(text, store_name, DEFAULT_OPENING_TEMPLATE)
 
 
+def render_prompt_template(
+    template: str,
+    *,
+    company_name: str,
+    agent_name: str = DEFAULT_AGENT_NAME,
+    distributor_name: str = "डिस्ट्रीब्यूटर",
+    distributor_city: str = "",
+    today_date: str | None = None,
+    product_list: str = "",
+    store_address: str = "",
+    opening_hours: str = "",
+    contact_number: str = "",
+) -> str:
+    """Substitute {{placeholders}} with live DB values for every call."""
+    replacements = {
+        "company_name": company_name.strip() or "SDZ Foods Products",
+        "shop_name": company_name.strip() or "SDZ Foods Products",
+        "agent_name": agent_name.strip() or DEFAULT_AGENT_NAME,
+        "distributor_name": distributor_name.strip() or "डिस्ट्रीब्यूटर",
+        "distributor_city": distributor_city.strip() or "निर्दिष्ट नहीं",
+        "city": distributor_city.strip() or "निर्दिष्ट नहीं",
+        "today_date": (today_date or today_date_ist()).strip(),
+        "date": (today_date or today_date_ist()).strip(),
+        "product_list": (product_list or "").strip() or DEFAULT_DISTRIBUTOR_PRODUCT_LIST,
+        "store_address": store_address.strip(),
+        "opening_hours": opening_hours.strip(),
+        "contact_number": contact_number.strip(),
+    }
+
+    def _sub(match: re.Match[str]) -> str:
+        key = match.group(1).strip().lower().replace(" ", "_")
+        return replacements.get(key, match.group(0))
+
+    rendered = re.sub(r"\{\{\s*([a-zA-Z0-9_ ]+?)\s*\}\}", _sub, template or "")
+    # Also support [COMPANY NAME] / [SHOP NAME]
+    rendered = re.sub(
+        r"\[(?:COMPANY|SHOP)\s*NAME\]",
+        replacements["company_name"],
+        rendered,
+        flags=re.IGNORECASE,
+    )
+    return rendered
+
+
 def build_outbound_opening_line(
     company_name: str,
     customer_name: str = "",
@@ -46,11 +154,13 @@ def build_outbound_opening_line(
     outbound_context: str = "",
     custom_opening: str = "",
     today_date: str | None = None,
+    agent_name: str = DEFAULT_AGENT_NAME,
 ) -> str:
     if custom_opening and custom_opening.strip():
         return custom_opening.strip()
     cust = customer_name.strip()
     cust_ji = f"{cust} जी" if cust else "जी"
+    agent = agent_name.strip() or DEFAULT_AGENT_NAME
     date_str = today_date or today_date_ist()
     purpose_low = (outbound_purpose or "").strip().lower()
     if purpose_low in {
@@ -62,22 +172,22 @@ def build_outbound_opening_line(
         "wholesale_followup",
     }:
         return (
-            f"गुड मॉर्निंग {cust_ji}! मैं प्रिया बोल रही हूँ {company_name} से। "
+            f"गुड मॉर्निंग {cust_ji}! मैं {agent} बोल रही हूँ {company_name} से। "
             f"आपका दिन शुभ हो! आज {date_str} के लिए कोई ऑर्डर है क्या?"
         )
     if purpose_low == "callback_followup":
         return (
-            f"गुड मॉर्निंग {cust_ji}! मैं प्रिया बोल रही हूँ {company_name} से। "
+            f"गुड मॉर्निंग {cust_ji}! मैं {agent} बोल रही हूँ {company_name} से। "
             "आपके पिछले कॉल/मैसेज के फॉलो-अप के लिए फ़ोन किया था। क्या अभी बात हो सकती है?"
         )
     if purpose_low == "custom_bakery_update":
         return (
-            f"गुड मॉर्निंग {cust_ji}! मैं प्रिया बोल रही हूँ {company_name} से। "
+            f"गुड मॉर्निंग {cust_ji}! मैं {agent} बोल रही हूँ {company_name} से। "
             f"आपकी कस्टम रिक्वायरमेंट और आज ({date_str}) के ऑर्डर के बारे में बात करनी थी।"
         )
     extra = f" — {outbound_context.strip()[:100]}" if outbound_context.strip() else ""
     return (
-        f"गुड मॉर्निंग {cust_ji}! मैं प्रिया बोल रही हूँ {company_name} से। "
+        f"गुड मॉर्निंग {cust_ji}! मैं {agent} बोल रही हूँ {company_name} से। "
         f"आज {date_str} के ऑर्डर और अपडेट के लिए कॉल किया था{extra}। क्या अभी 1 मिनट बात हो सकती है?"
     )
 
@@ -195,6 +305,11 @@ def build_smart_dukaan_system_instruction(
     dist_name = customer_name.strip() or "Distributor"
     dist_city = distributor_city.strip() or "Not specified"
     prod_list_rendered = (product_list_text or "").strip() or DEFAULT_DISTRIBUTOR_PRODUCT_LIST
+    agent_name = (
+        store.agent_name.strip()
+        if store and getattr(store, "agent_name", None) and store.agent_name.strip()
+        else DEFAULT_AGENT_NAME
+    )
 
     is_outbound = (direction or "inbound").strip().lower() == "outbound"
     resolved_outbound_greeting = build_outbound_opening_line(
@@ -204,7 +319,54 @@ def build_smart_dukaan_system_instruction(
         outbound_context=outbound_context,
         custom_opening=outbound_opening_line,
         today_date=date_str,
+        agent_name=agent_name,
     )
+
+    # If the admin customized the full Master Prompt from the Dashboard, use it directly
+    # with live DB variables substituted so every dashboard change takes effect immediately.
+    custom_prompt_tpl = (
+        store.custom_system_prompt.strip()
+        if store and getattr(store, "custom_system_prompt", None) and store.custom_system_prompt.strip()
+        else ""
+    )
+    if custom_prompt_tpl:
+        rendered_custom = render_prompt_template(
+            custom_prompt_tpl,
+            company_name=company_name,
+            agent_name=agent_name,
+            distributor_name=dist_name,
+            distributor_city=dist_city,
+            today_date=date_str,
+            product_list=prod_list_rendered,
+            store_address=address,
+            opening_hours=hours,
+            contact_number=contact_number,
+        )
+        runtime_block = f"""
+
+---
+# RUNTIME TELEPHONY & SYSTEM CONTEXT (AUTO-FILLED FROM DASHBOARD)
+- Company Name: {company_name}
+- Agent Name: {agent_name}
+- Service Coverage / Address: {address}
+- Business Hours: {hours}
+- Support Email: {support_email}
+- Contact Number: {contact_number}
+- Official WhatsApp Number: {official_whatsapp}
+- Approved Product Lines: {product_lines}
+- Delivery Policy: {delivery_policy}
+- Company Info: {business_info}
+- Call Direction: {"OUTBOUND (Outbound Call Mode — ACTIVE)" if is_outbound else "INBOUND"}
+- Opening Line: "{resolved_outbound_greeting if is_outbound else greeting}"{recording_clause}
+- {caller_id_line}
+- {whatsapp_status_line}
+- {manager_status}
+
+# MANDATORY SECURITY & TRUTHFULNESS RULES
+- Never collect OTP, passwords, PIN/CVV, or confidential banking information.
+- Never invent product prices, stock, discounts, credit terms, or delivery dates.
+- Never claim WhatsApp/SMS notifications were delivered unless a tool returned `sent=true`.{extra}"""
+        return rendered_custom + runtime_block
 
     outbound_section = ""
     if is_outbound:
@@ -292,4 +454,9 @@ Never pretend to be a human employee — you are {company_name}'s digital AI exe
 - Company Info: {business_info}
 - {caller_id_line}
 - {whatsapp_status_line}
-- {manager_status}{extra}"""
+- {manager_status}
+
+# MANDATORY SECURITY & TRUTHFULNESS RULES
+- Never collect OTP, passwords, PIN/CVV, or confidential banking information.
+- Never invent product prices, stock, discounts, credit terms, or delivery dates.
+- Never claim WhatsApp/SMS notifications were delivered unless a tool returned `sent=true`.{extra}"""

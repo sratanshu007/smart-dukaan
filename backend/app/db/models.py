@@ -64,6 +64,23 @@ class StoreSetting(Base):
     business_info: Mapped[str] = mapped_column(Text, default="")
     greeting_text: Mapped[str] = mapped_column(Text, default="")
     system_prompt_extra: Mapped[str] = mapped_column(Text, default="")
+    custom_system_prompt: Mapped[str] = mapped_column(Text, default="")
+    agent_name: Mapped[str] = mapped_column(String(80), default="प्रिया")
+    voice_engine_mode: Mapped[str] = mapped_column(String(32), default="free_demo")
+    free_llm_provider: Mapped[str] = mapped_column(String(32), default="auto")
+    ollama_base_url: Mapped[str] = mapped_column(
+        String(200), default="http://localhost:11434"
+    )
+    ollama_model: Mapped[str] = mapped_column(String(120), default="qwen2.5:3b")
+    groq_api_key: Mapped[str] = mapped_column(String(255), default="")
+    groq_model: Mapped[str] = mapped_column(
+        String(120), default="llama-3.3-70b-versatile"
+    )
+    free_tts_provider: Mapped[str] = mapped_column(String(32), default="edge_tts")
+    free_tts_voice: Mapped[str] = mapped_column(
+        String(120), default="hi-IN-SwaraNeural"
+    )
+    free_stt_language: Mapped[str] = mapped_column(String(32), default="hi-IN")
     recording_notice_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     recording_notice_text: Mapped[str] = mapped_column(Text, default="")
     gemini_model: Mapped[str] = mapped_column(String(120), default="gemini-4-live")

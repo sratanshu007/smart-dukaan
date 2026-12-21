@@ -133,6 +133,16 @@ class Settings(BaseSettings):
         default="gemini-2.5-flash", alias="GEMINI_SUMMARY_MODEL"
     )
 
+    # Free Demo Voice Stack (Zero-Cost Brain / STT / TTS)
+    groq_api_key: str = Field(default="", alias="GROQ_API_KEY")
+    groq_model: str = Field(default="llama-3.3-70b-versatile", alias="GROQ_MODEL")
+    ollama_base_url: str = Field(
+        default="http://localhost:11434", alias="OLLAMA_BASE_URL"
+    )
+    ollama_model: str = Field(default="qwen2.5:3b", alias="OLLAMA_MODEL")
+    free_tts_voice: str = Field(default="hi-IN-SwaraNeural", alias="FREE_TTS_VOICE")
+    free_stt_language: str = Field(default="hi-IN", alias="FREE_STT_LANGUAGE")
+
     # Plivo Telephony (India Account Anchored in Mumbai Region)
     plivo_auth_id: str = Field(default="", alias="PLIVO_AUTH_ID")
     plivo_auth_token: str = Field(default="", alias="PLIVO_AUTH_TOKEN")
