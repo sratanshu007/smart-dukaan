@@ -127,3 +127,63 @@ async def test_dynamic_prompt_and_free_demo_call_flow():
                 "free_llm_provider": "auto",
             },
         )
+
+
+@pytest.mark.asyncio
+async def test_live_plivo_free_voice_webhooks_e2e(monkeypatch):
+    """Verify real Plivo /outbound-answer -> /free-input flow runs with zero Gemini key."""
+    monkeypatch.setenv("ALLOW_UNSIGNED_DEV_WEBHOOKS", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://example.onrender.com")
+    get_settings.cache_clear()
+
+    await init_db()
+    async with AsyncSessionLocal() as db:
+        await ensure_seed_data(db)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        # Outbound call answered in free mode returns <GetInput inputType="speech dtmf">
+        ans = await client.post(
+            "/api/plivo/outbound-answer",
+            data={
+                "CallUUID": "plivo-free-live-001",
+                "From": "+912240011223",
+                "To": "+919876543210",
+            },
+        )
+        assert ans.status_code == 200
+        assert "<GetInput" in ans.text
+        assert "/api/plivo/free-input?call_session_id=" in ans.text
+
+        # Extract call_session_id from action URL
+        import re
+        m = re.search(r"call_session_id=(\d+)", ans.text)
+        assert m is not None
+        sid = m.group(1)
+
+        # Turn 1: Milk Rusk without size
+        t1 = await client.post(
+            f"/api/plivo/free-input?call_session_id={sid}",
+            data={"Speech": "Milk Rusk 5 carton chahiye"},
+        )
+        assert t1.status_code == 200
+        assert "300gm" in t1.text and "275gm" in t1.text
+
+        # Turn 2: Confirm order with size
+        t2 = await client.post(
+            f"/api/plivo/free-input?call_session_id={sid}",
+            data={"Speech": "Milk Rusk 300gm 5 CB kal tak"},
+        )
+        assert t2.status_code == 200
+        assert "<GetInput" in t2.text
+
+        # Turn 3: Confirm -> Hangup XML
+        t3 = await client.post(
+            f"/api/plivo/free-input?call_session_id={sid}",
+            data={"Speech": "Haan sahi hai confirm kar do"},
+        )
+        assert t3.status_code == 200
+        assert "<Hangup" in t3.text
+

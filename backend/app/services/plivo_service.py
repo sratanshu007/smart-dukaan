@@ -109,6 +109,58 @@ def build_answer_stream_xml(
     return response.to_string()
 
 
+def build_free_get_input_xml(
+    *,
+    action_url: str,
+    text: str,
+    mp3_url: str | None = None,
+    stt_language: str = "hi-IN",
+    fallback_timeout_text: str = "धन्यवाद, आपका दिन शुभ हो।",
+    execution_timeout: int = 18,
+    speech_end_timeout: int = 1,
+) -> str:
+    """
+    Build Plivo <GetInput inputType="speech dtmf"> XML for live PSTN calls using our
+    zero-cost Brain + Free Edge-TTS MP3 (or <Speak> fallback) and Plivo speech STT.
+    """
+    response = plivo.xml.ResponseElement()
+    get_input = plivo.xml.GetInputElement(
+        action=action_url,
+        method="POST",
+        input_type="speech dtmf",
+        language=stt_language or "hi-IN",
+        speech_end_timeout=str(speech_end_timeout),
+        execution_timeout=execution_timeout,
+        redirect=True,
+    )
+    if mp3_url:
+        get_input.add(plivo.xml.PlayElement(mp3_url))
+    else:
+        get_input.add(plivo.xml.SpeakElement(text, language=stt_language or "hi-IN"))
+    response.add(get_input)
+    response.add(
+        plivo.xml.SpeakElement(fallback_timeout_text, language=stt_language or "hi-IN")
+    )
+    response.add(plivo.xml.HangupElement())
+    return response.to_string()
+
+
+def build_free_closing_xml(
+    *,
+    text: str,
+    mp3_url: str | None = None,
+    language: str = "hi-IN",
+) -> str:
+    """Play closing message via free Edge-TTS MP3 (or <Speak> fallback) and hang up."""
+    response = plivo.xml.ResponseElement()
+    if mp3_url:
+        response.add(plivo.xml.PlayElement(mp3_url))
+    else:
+        response.add(plivo.xml.SpeakElement(text, language=language or "hi-IN"))
+    response.add(plivo.xml.HangupElement())
+    return response.to_string()
+
+
 def build_transfer_xml(call_uuid: str, manager_phone: str, caller_id: str = "") -> str:
     """Build Plivo <Dial> XML to bridge an active caller to the store manager."""
     settings = get_settings()
@@ -344,7 +396,6 @@ def evaluate_india_compliance_readiness() -> dict[str, Any]:
             and settings.plivo_auth_token
             and num
             and is_https_public
-            and settings.gemini_api_key
         ),
         "number_series_warning": number_series_warning,
         "india_requirements": [
