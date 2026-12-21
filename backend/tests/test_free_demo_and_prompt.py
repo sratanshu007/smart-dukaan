@@ -289,6 +289,21 @@ async def test_live_plivo_free_voice_webhooks_e2e(monkeypatch):
                 assert saved_sess.report_json["order_received"] is True
                 assert saved_sess.report_json["order_items"][0]["product"] == "Milk Rusk 300gm"
 
+            # Silence reprompt -> 2nd consecutive silence hangs up cleanly
+            sil_1 = await client.post(
+                f"/api/plivo/free-record?call_session_id={rec_sid}",
+                data={"RecordingDuration": "0"},
+            )
+            assert sil_1.status_code == 200
+            assert "<Record" in sil_1.text
+
+            sil_2 = await client.post(
+                f"/api/plivo/free-record?call_session_id={rec_sid}",
+                data={"RecordingDuration": "0"},
+            )
+            assert sil_2.status_code == 200
+            assert "<Hangup" in sil_2.text
+
         plivo_mod._PREFER_RECORD_FALLBACK = False
         get_settings.cache_clear()
 

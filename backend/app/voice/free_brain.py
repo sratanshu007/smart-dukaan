@@ -167,6 +167,12 @@ def _clean_spoken_reply(text: str) -> str:
     return cleaned
 
 
+_GOODBYE_RE = re.compile(
+    r"(?:आपका दिन (?:अच्छा|शुभ) (?:रहे|हो)|फिर बात करेंगे|कॉल समाप्त|aapka din shubh ho|have a (?:great|good|nice) day|good ?bye)",
+    re.IGNORECASE,
+)
+
+
 def _parse_llm_json(raw_text: str) -> tuple[str, bool, dict[str, Any] | None]:
     text = _THINK_BLOCK_RE.sub("", (raw_text or "")).strip()
     if text.startswith("```"):
@@ -177,16 +183,22 @@ def _parse_llm_json(raw_text: str) -> tuple[str, bool, dict[str, Any] | None]:
         try:
             obj = json.loads(match.group(0))
             if isinstance(obj, dict) and isinstance(obj.get("reply"), str):
+                cleaned_reply = _clean_spoken_reply(obj["reply"])
+                should_end = bool(obj.get("should_end_call", False)) or bool(
+                    _GOODBYE_RE.search(cleaned_reply)
+                )
                 return (
-                    _clean_spoken_reply(obj["reply"]),
-                    bool(obj.get("should_end_call", False)),
+                    cleaned_reply,
+                    should_end,
                     obj.get("report_update") if isinstance(obj.get("report_update"), dict) else None,
                 )
         except Exception:
             pass
     # Fallback if LLM returned plain text
     clean = re.sub(r"\[END_CALL\]", "", text, flags=re.IGNORECASE).strip()
-    return _clean_spoken_reply(clean), ("[end_call]" in text.lower()), None
+    cleaned_plain = _clean_spoken_reply(clean)
+    should_end = ("[end_call]" in text.lower()) or bool(_GOODBYE_RE.search(cleaned_plain))
+    return cleaned_plain, should_end, None
 
 
 async def _discover_groq_chat_models(api_key: str) -> list[str]:
@@ -628,7 +640,7 @@ def _run_builtin_priya_brain(
 
     # 5. No order today
     if not report["order_items"] and any(
-        k in low for k in ("nahi", "no order", "koi order nahi", "aaj nahi", "नहीं", "कुछ नहीं", "nahin")
+        k in low for k in ("nai", "nahi", "no order", "koi order nahi", "aaj nahi", "नहीं", "कुछ नहीं", "nahin", "nothing")
     ):
         report["order_received"] = False
         report["summary"] = f"आज {dist_ji} का कोई ऑर्डर नहीं है।"
@@ -854,12 +866,14 @@ async def generate_free_brain_reply(
 
 
 async def synthesize_edge_tts_mp3(
-    text: str, voice: str = "hi-IN-SwaraNeural"
+    text: str, voice: str = "hi-IN-SwaraNeural", timeout_seconds: float = 5.0
 ) -> tuple[bytes | None, str | None]:
     """
-    Generate free neural Hindi/Indian-English MP3 audio via Microsoft Edge TTS (`edge-tts`).
-    Returns (mp3_bytes, None) on success or (None, reason) if unavailable.
+    Generate free neural Hindi/Indian-English MP3 audio via Microsoft Edge TTS (`edge-tts`)
+    bounded by a strict timeout so live phone webhooks never stall.
     """
+    import asyncio
+
     clean = (text or "").strip()
     if not clean:
         return None, "empty_text"
@@ -868,7 +882,7 @@ async def synthesize_edge_tts_mp3(
     except ImportError:
         return None, "edge_tts_not_installed"
 
-    try:
+    async def _run_tts() -> bytes:
         try:
             communicate = edge_tts.Communicate(
                 text=clean,
@@ -883,10 +897,16 @@ async def synthesize_edge_tts_mp3(
         async for chunk in communicate.stream():
             if chunk.get("type") == "audio" and chunk.get("data"):
                 chunks.append(chunk["data"])
-        audio = b"".join(chunks)
+        return b"".join(chunks)
+
+    try:
+        audio = await asyncio.wait_for(_run_tts(), timeout=timeout_seconds)
         if not audio:
             return None, "empty_audio"
         return audio, None
+    except asyncio.TimeoutError:
+        logger.warning("edge-tts timed out after %.1fs — using Plivo <Speak> fallback", timeout_seconds)
+        return None, "edge_tts_timeout"
     except Exception as exc:
         logger.warning("edge-tts synthesis failed: %s", exc)
         return None, str(exc)

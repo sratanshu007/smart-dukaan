@@ -425,7 +425,33 @@ async def _handle_free_caller_turn(
         )
 
     if not speech_text:
-        reprompt = "जी, क्या आप लाइन पर हैं? आज का कोई ऑर्डर लिखूँ क्या?"
+        reprompt = "जी, क्या आप लाइन पर हैं? कृपया बताइए मैं आपकी क्या सहायता कर सकती हूँ?"
+        last_turn = (
+            await db.execute(
+                select(CallTranscriptTurn)
+                .where(CallTranscriptTurn.call_session_id == sess.id)
+                .order_by(CallTranscriptTurn.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if last_turn and last_turn.speaker == "assistant" and "लाइन पर हैं" in last_turn.text:
+            closing_msg = "कोई आवाज़ नहीं मिल रही जी, कृपया बाद में कॉल करें। धन्यवाद!"
+            mp3_url = await _build_free_tts_url(closing_msg, store)
+            await _save_free_call_outcome(
+                db,
+                sess,
+                sess.report_json
+                or empty_report(
+                    distributor_name=sess.customer_name or "Customer",
+                    distributor_city=sess.distributor_city or "",
+                ),
+            )
+            return Response(
+                content=build_free_closing_xml(text=closing_msg, mp3_url=mp3_url, language=stt_lang),
+                media_type=_PLIVO_XML_MEDIA_TYPE,
+            )
+        db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=reprompt))
+        await db.commit()
         mp3_url = await _build_free_tts_url(reprompt, store)
         return Response(content=_build_listen_xml(reprompt, mp3_url), media_type=_PLIVO_XML_MEDIA_TYPE)
 
@@ -433,7 +459,7 @@ async def _handle_free_caller_turn(
     products = list(
         (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
     )
-    product_list_text = await build_prompt_product_list_text(db)
+    product_list_text = await build_prompt_product_list_text(db, store=store)
     tx_rows = list(
         (
             await db.execute(
@@ -574,9 +600,16 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
         raw_greeting = (
             store.greeting_text.strip()
             if store and store.greeting_text and store.greeting_text.strip()
-            else f"नमस्ते! {company_name} में आपका स्वागत है। मैं {agent_name} बोल रही हूँ। बताइए आज क्या ऑर्डर लिखूँ?"
+            else f"नमस्ते! {company_name} में आपका स्वागत है। मैं {agent_name} बोल रही हूँ। कृपया बताइए मैं आपकी क्या मदद करूँ?"
         )
-        opening_line = raw_greeting.replace("[COMPANY NAME]", company_name).replace("[SHOP NAME]", company_name)
+        opening_line = (
+            raw_greeting.replace("[COMPANY NAME]", company_name)
+            .replace("[SHOP NAME]", company_name)
+            .replace("{{company_name}}", company_name)
+            .replace("{{agent_name}}", agent_name)
+        )
+        if agent_name not in {"प्रिया", "Priya"}:
+            opening_line = opening_line.replace("Priya", agent_name).replace("प्रिया", agent_name)
         sess.report_json = sess.report_json or empty_report(
             distributor_name=sess.customer_name or "Customer",
             distributor_city=sess.distributor_city or "",
