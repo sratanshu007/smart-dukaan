@@ -115,22 +115,23 @@ def build_free_get_input_xml(
     text: str,
     mp3_url: str | None = None,
     stt_language: str = "hi-IN",
-    fallback_timeout_text: str = "धन्यवाद, आपका दिन शुभ हो।",
+    fallback_timeout_text: str = "Dhanyavaad, aapka din shubh ho.",
     execution_timeout: int = 18,
     speech_end_timeout: int = 1,
 ) -> str:
     """
-    Build Plivo <GetInput inputType="speech dtmf"> XML for live PSTN calls using our
+    Build Plivo <GetInput inputType="speech"> XML for live PSTN calls using our
     zero-cost Brain + Free Edge-TTS MP3 (or <Speak> fallback) and Plivo speech STT.
+    Note: Plivo accepts "dtmf", "speech", or "dtmf speech" (NOT "speech dtmf").
     """
     response = plivo.xml.ResponseElement()
     get_input = plivo.xml.GetInputElement(
         action=action_url,
         method="POST",
-        input_type="speech dtmf",
+        input_type="speech",
         language=stt_language or "hi-IN",
-        speech_end_timeout=str(speech_end_timeout),
-        execution_timeout=execution_timeout,
+        speech_end_timeout=int(speech_end_timeout),
+        execution_timeout=int(execution_timeout),
         redirect=True,
     )
     if mp3_url:
@@ -139,7 +140,7 @@ def build_free_get_input_xml(
         get_input.add(plivo.xml.SpeakElement(text, language=stt_language or "hi-IN"))
     response.add(get_input)
     response.add(
-        plivo.xml.SpeakElement(fallback_timeout_text, language=stt_language or "hi-IN")
+        plivo.xml.SpeakElement(fallback_timeout_text, language="en-IN")
     )
     response.add(plivo.xml.HangupElement())
     return response.to_string()

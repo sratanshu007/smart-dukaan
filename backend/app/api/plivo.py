@@ -367,15 +367,14 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
             else settings.free_stt_language
         )
         action_url = f"{settings.normalized_public_base_url}/api/plivo/free-input?{urlencode({'call_session_id': sess.id})}"
-        return Response(
-            content=build_free_get_input_xml(
-                action_url=action_url,
-                text=opening_line,
-                mp3_url=mp3_url,
-                stt_language=stt_lang,
-            ),
-            media_type="application/xml",
+        xml_out = build_free_get_input_xml(
+            action_url=action_url,
+            text=opening_line,
+            mp3_url=mp3_url,
+            stt_language=stt_lang,
         )
+        logger.info("Plivo /answer returning XML (session=%s): %s", sess.id, xml_out.replace("\n", " "))
+        return Response(content=xml_out, media_type="application/xml")
 
     manager_phone = (
         (store.manager_phone if store and store.manager_phone else "")
@@ -528,15 +527,14 @@ async def plivo_outbound_answer_webhook(request: Request, db: AsyncSession = Dep
             else settings.free_stt_language
         )
         action_url = f"{settings.normalized_public_base_url}/api/plivo/free-input?{urlencode({'call_session_id': sess.id})}"
-        return Response(
-            content=build_free_get_input_xml(
-                action_url=action_url,
-                text=opening_line,
-                mp3_url=mp3_url,
-                stt_language=stt_lang,
-            ),
-            media_type="application/xml",
+        xml_out = build_free_get_input_xml(
+            action_url=action_url,
+            text=opening_line,
+            mp3_url=mp3_url,
+            stt_language=stt_lang,
         )
+        logger.info("Plivo /answer returning XML (session=%s): %s", sess.id, xml_out.replace("\n", " "))
+        return Response(content=xml_out, media_type="application/xml")
 
     xml_body = build_answer_stream_xml(
         call_uuid=sess.call_uuid,
@@ -583,6 +581,13 @@ async def plivo_hangup_webhook(request: Request, db: AsyncSession = Depends(get_
     call_status = (params.get("CallStatus") or "").lower()
     hangup_cause = params.get("HangupCause") or params.get("HangupCauseName") or ""
     duration = int(float(params.get("Duration") or params.get("BillDuration") or 0))
+    logger.info(
+        "Plivo /hangup hit call_uuid=%s status=%s cause=%s duration=%s",
+        call_uuid,
+        call_status,
+        hangup_cause,
+        duration,
+    )
 
     event_key = f"hangup:{call_uuid or request_uuid or outbound_call_id}:{call_status}:{hangup_cause}"
     is_new = await _record_webhook_once(db, event_key, "/api/plivo/hangup", call_uuid or request_uuid, params)
