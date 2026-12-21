@@ -79,7 +79,7 @@ export const CallsPage: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    loadCalls().catch(() => {});
+    loadCalls().catch(() => { });
   }, [filter, directionFilter]);
 
   useEffect(() => {
@@ -113,7 +113,7 @@ export const CallsPage: React.FC<Props> = ({
       enquiries: CustomerEnquiry[];
     }>(`/api/admin/calls/${selectedCallId}`)
       .then(setDetail)
-      .catch(() => {});
+      .catch(() => { });
   }, [selectedCallId]);
 
   const placeOutboundCall = async (e: React.FormEvent) => {
@@ -170,7 +170,7 @@ export const CallsPage: React.FC<Props> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              loadCalls().catch(() => {});
+              loadCalls().catch(() => { });
             }}
             style={{ display: "flex", gap: 8 }}
           >
@@ -252,7 +252,7 @@ export const CallsPage: React.FC<Props> = ({
               className="btn btn-sm"
               onClick={() => {
                 const url = `${status.plivo.compliance.public_base_url || window.location.origin}/api/plivo/answer`;
-                navigator.clipboard.writeText(url).catch(() => {});
+                navigator.clipboard.writeText(url).catch(() => { });
                 setDialFeedback(`Copied Plivo Answer URL: ${url}`);
               }}
             >
@@ -382,7 +382,7 @@ export const CallsPage: React.FC<Props> = ({
                   {["initiating", "ringing", "in_progress"].includes(detail.call.status) && (
                     <button
                       className="btn btn-sm btn-danger"
-                      onClick={() => hangupCall(detail.call.id).catch(() => {})}
+                      onClick={() => hangupCall(detail.call.id).catch(() => { })}
                     >
                       <PhoneOff size={13} /> End Call
                     </button>
@@ -413,7 +413,7 @@ export const CallsPage: React.FC<Props> = ({
                       onClick={() =>
                         navigator.clipboard
                           .writeText(JSON.stringify(detail.call.report_json, null, 2))
-                          .catch(() => {})
+                          .catch(() => { })
                       }
                     >
                       <Copy size={12} /> Copy JSON
@@ -492,13 +492,12 @@ export const CallsPage: React.FC<Props> = ({
                   detail.transcripts.map((t) => (
                     <div
                       key={t.id}
-                      className={`transcript-bubble ${
-                        t.speaker === "caller"
-                          ? "transcript-caller"
-                          : t.speaker === "assistant"
+                      className={`transcript-bubble ${t.speaker === "caller"
+                        ? "transcript-caller"
+                        : t.speaker === "assistant"
                           ? "transcript-assistant"
                           : "transcript-tool"
-                      }`}
+                        }`}
                     >
                       <div style={{ fontWeight: 700, fontSize: 11.5, marginBottom: 3, textTransform: "uppercase" }}>
                         {t.speaker === "tool" ? (

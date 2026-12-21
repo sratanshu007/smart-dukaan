@@ -11,6 +11,14 @@ from app.services.notifications import normalize_indian_phone
 logger = logging.getLogger(__name__)
 
 
+def _xml_response(response: plivo.xml.ResponseElement) -> str:
+    """Return Plivo XML with standard UTF-8 XML declaration."""
+    body = response.to_string().lstrip()
+    if body.startswith("<?xml"):
+        return body
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n{body}'
+
+
 def build_answer_stream_xml(
     call_uuid: str,
     from_number: str,
@@ -106,7 +114,7 @@ def build_answer_stream_xml(
             language="en-IN",
         )
     )
-    return response.to_string()
+    return _xml_response(response)
 
 
 def build_free_get_input_xml(
@@ -116,24 +124,18 @@ def build_free_get_input_xml(
     mp3_url: str | None = None,
     stt_language: str = "hi-IN",
     fallback_timeout_text: str = "Dhanyavaad, aapka din shubh ho.",
-    execution_timeout: int = 18,
-    speech_end_timeout: int = 2,
+    execution_timeout: int = 20,
+    speech_end_timeout: int = 3,
 ) -> str:
     """
-    Build Plivo XML that FIRST plays Priya's natural Edge-TTS MP3 (or <Speak> fallback)
-    at the top level of <Response> so audio is guaranteed to play reliably even if ASR
-    has issues, and THEN opens <GetInput inputType="speech"> to listen for the reply.
-    Plivo requires speechEndTimeout in 2..10 (NOT 1!) and executionTimeout in 5..60.
+    Build Plivo official <GetInput inputType="speech"> XML wrapping <Play> (or <Speak>)
+    so caller hears Priya's natural Edge-TTS MP3 and can reply immediately in Hindi/Hinglish.
+    Plivo requires speechEndTimeout in 2..10 and executionTimeout in 5..60.
     """
     safe_speech_end = max(2, min(int(speech_end_timeout), 10))
     safe_exec_timeout = max(5, min(int(execution_timeout), 60))
 
     response = plivo.xml.ResponseElement()
-    if mp3_url:
-        response.add(plivo.xml.PlayElement(mp3_url))
-    else:
-        response.add(plivo.xml.SpeakElement(text, language=stt_language or "hi-IN"))
-
     get_input = plivo.xml.GetInputElement(
         action=action_url,
         method="POST",
@@ -142,15 +144,57 @@ def build_free_get_input_xml(
         speech_end_timeout=safe_speech_end,
         execution_timeout=safe_exec_timeout,
         redirect=True,
+        profanity_filter=False,
     )
-    get_input.add(plivo.xml.WaitElement(length=1))
+    if mp3_url:
+        get_input.add(plivo.xml.PlayElement(mp3_url))
+    else:
+        get_input.add(plivo.xml.SpeakElement(text, language=stt_language or "hi-IN"))
     response.add(get_input)
 
     response.add(
         plivo.xml.SpeakElement(fallback_timeout_text, language="en-IN")
     )
     response.add(plivo.xml.HangupElement())
-    return response.to_string()
+    return _xml_response(response)
+
+
+def build_free_record_xml(
+    *,
+    action_url: str,
+    text: str,
+    mp3_url: str | None = None,
+    stt_language: str = "hi-IN",
+    fallback_timeout_text: str = "Dhanyavaad, aapka din shubh ho.",
+    max_length: int = 20,
+    timeout: int = 3,
+) -> str:
+    """
+    100%-compatible fallback for any Plivo account where <GetInput inputType="speech">
+    is unavailable: plays Priya's Edge-TTS MP3 and records caller speech for Groq Whisper STT.
+    """
+    response = plivo.xml.ResponseElement()
+    if mp3_url:
+        response.add(plivo.xml.PlayElement(mp3_url))
+    else:
+        response.add(plivo.xml.SpeakElement(text, language=stt_language or "hi-IN"))
+
+    response.add(
+        plivo.xml.RecordElement(
+            action=action_url,
+            method="POST",
+            file_format="mp3",
+            redirect=True,
+            timeout=max(2, min(int(timeout), 10)),
+            max_length=max(5, min(int(max_length), 60)),
+            play_beep=False,
+        )
+    )
+    response.add(
+        plivo.xml.SpeakElement(fallback_timeout_text, language="en-IN")
+    )
+    response.add(plivo.xml.HangupElement())
+    return _xml_response(response)
 
 
 def build_free_closing_xml(
@@ -166,7 +210,7 @@ def build_free_closing_xml(
     else:
         response.add(plivo.xml.SpeakElement(text, language=language or "hi-IN"))
     response.add(plivo.xml.HangupElement())
-    return response.to_string()
+    return _xml_response(response)
 
 
 def build_transfer_xml(call_uuid: str, manager_phone: str, caller_id: str = "") -> str:
@@ -192,7 +236,7 @@ def build_transfer_xml(call_uuid: str, manager_phone: str, caller_id: str = "") 
     )
     dial.add(plivo.xml.NumberElement(target))
     response.add(dial)
-    return response.to_string()
+    return _xml_response(response)
 
 
 def build_dial_action_xml(dial_status: str) -> str:
@@ -201,7 +245,7 @@ def build_dial_action_xml(dial_status: str) -> str:
     status_low = (dial_status or "").strip().lower()
     if status_low in {"completed", "answered"}:
         response.add(plivo.xml.HangupElement())
-        return response.to_string()
+        return _xml_response(response)
 
     response.add(
         plivo.xml.SpeakElement(
@@ -212,7 +256,7 @@ def build_dial_action_xml(dial_status: str) -> str:
         )
     )
     response.add(plivo.xml.HangupElement())
-    return response.to_string()
+    return _xml_response(response)
 
 
 async def transfer_live_call(call_uuid: str, manager_phone: str) -> dict[str, Any]:

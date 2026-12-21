@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import hashlib
 import logging
 import time
 from typing import Any
@@ -6,6 +7,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
+import httpx
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +35,7 @@ from app.services.plivo_service import (
     build_dial_action_xml,
     build_free_closing_xml,
     build_free_get_input_xml,
+    build_free_record_xml,
     build_transfer_xml,
 )
 from app.services.summary_service import finalize_call_session
@@ -41,6 +44,7 @@ from app.voice.free_brain import (
     empty_report,
     generate_free_brain_reply,
     synthesize_edge_tts_mp3,
+    transcribe_audio_with_groq,
 )
 from app.voice.prompts import (
     DEFAULT_AGENT_NAME,
@@ -55,6 +59,10 @@ router = APIRouter(prefix="/api/plivo", tags=["plivo"])
 # Short-lived in-memory cache for free Edge-TTS MP3 audio fetched by Plivo <Play>
 _FREE_TTS_CACHE: dict[str, tuple[float, bytes]] = {}
 _FREE_TTS_TTL_SECONDS = 300.0
+# Track recent /answer hits by call_uuid so if Plivo retries fallback within 10s
+# (e.g. if <GetInput speech> isn't supported on that account), we auto-switch to <Record> + Groq Whisper!
+_RECENT_ANSWER_CALLS: dict[str, float] = {}
+_PLIVO_XML_MEDIA_TYPE = "text/xml; charset=utf-8"
 
 
 def _use_free_voice_engine(store: StoreSetting | None) -> bool:
@@ -87,6 +95,17 @@ async def _build_free_tts_url(text: str, store: StoreSetting | None) -> str | No
         or settings.free_tts_voice
         or "hi-IN-SwaraNeural"
     )
+    now = time.monotonic()
+    expired = [k for k, (ts, _) in _FREE_TTS_CACHE.items() if now - ts > _FREE_TTS_TTL_SECONDS]
+    for k in expired:
+        _FREE_TTS_CACHE.pop(k, None)
+
+    token = hashlib.sha256(f"{voice}:{text}".encode("utf-8")).hexdigest()[:24]
+    if token in _FREE_TTS_CACHE:
+        url = f"{public_base}/api/plivo/tts/{token}.mp3"
+        logger.info("Reusing cached Edge-TTS MP3 token=%s url=%s", token, url)
+        return url
+
     try:
         mp3_bytes, err = await synthesize_edge_tts_mp3(text, voice=voice)
     except Exception as exc:
@@ -95,12 +114,6 @@ async def _build_free_tts_url(text: str, store: StoreSetting | None) -> str | No
     if not mp3_bytes:
         logger.warning("Free Edge-TTS fallback to Plivo <Speak>: %s", err)
         return None
-    now = time.monotonic()
-    # Prune expired entries
-    expired = [k for k, (ts, _) in _FREE_TTS_CACHE.items() if now - ts > _FREE_TTS_TTL_SECONDS]
-    for k in expired:
-        _FREE_TTS_CACHE.pop(k, None)
-    token = uuid4().hex
     _FREE_TTS_CACHE[token] = (now, mp3_bytes)
     url = f"{public_base}/api/plivo/tts/{token}.mp3"
     logger.info("Generated Edge-TTS MP3 voice=%s bytes=%d url=%s", voice, len(mp3_bytes), url)
@@ -274,6 +287,172 @@ async def _find_call_session(
     return None
 
 
+def _is_plivo_retry_fallback(call_uuid: str) -> bool:
+    now = time.monotonic()
+    stale = [k for k, ts in _RECENT_ANSWER_CALLS.items() if now - ts > 15.0]
+    for k in stale:
+        _RECENT_ANSWER_CALLS.pop(k, None)
+    prev = _RECENT_ANSWER_CALLS.get(call_uuid)
+    _RECENT_ANSWER_CALLS[call_uuid] = now
+    return prev is not None and (now - prev) <= 10.0
+
+
+async def _build_free_answer_response(
+    *,
+    db: AsyncSession,
+    sess: CallSession,
+    store: StoreSetting | None,
+    opening_line: str,
+    call_uuid: str,
+    endpoint_label: str,
+) -> Response:
+    settings = get_settings()
+    if is_new_turn := not sess.outbound_opening_line or sess.outbound_opening_line != opening_line:
+        sess.outbound_opening_line = opening_line
+    # Avoid duplicate opening turns if Plivo retries fallback
+    existing_turns = (
+        await db.execute(
+            select(func.count(CallTranscriptTurn.id)).where(
+                CallTranscriptTurn.call_session_id == sess.id
+            )
+        )
+    ).scalar_one()
+    if int(existing_turns or 0) == 0:
+        db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=opening_line))
+    await db.commit()
+
+    mp3_url = await _build_free_tts_url(opening_line, store)
+    stt_lang = (
+        store.free_stt_language.strip()
+        if store and getattr(store, "free_stt_language", None) and store.free_stt_language.strip()
+        else settings.free_stt_language
+    )
+    use_record_fallback = _is_plivo_retry_fallback(call_uuid)
+    if use_record_fallback:
+        action_url = f"{settings.normalized_public_base_url}/api/plivo/free-record?{urlencode({'call_session_id': sess.id})}"
+        xml_out = build_free_record_xml(
+            action_url=action_url,
+            text=opening_line,
+            mp3_url=mp3_url,
+            stt_language=stt_lang,
+        )
+        logger.warning(
+            "Plivo %s retry fallback -> switching to <Record>+GroqWhisper XML (session=%s): %s",
+            endpoint_label,
+            sess.id,
+            xml_out.replace("\n", " "),
+        )
+    else:
+        action_url = f"{settings.normalized_public_base_url}/api/plivo/free-input?{urlencode({'call_session_id': sess.id})}"
+        xml_out = build_free_get_input_xml(
+            action_url=action_url,
+            text=opening_line,
+            mp3_url=mp3_url,
+            stt_language=stt_lang,
+        )
+        logger.info(
+            "Plivo %s returning XML (session=%s): %s",
+            endpoint_label,
+            sess.id,
+            xml_out.replace("\n", " "),
+        )
+    return Response(content=xml_out, media_type=_PLIVO_XML_MEDIA_TYPE)
+
+
+async def _handle_free_caller_turn(
+    *,
+    db: AsyncSession,
+    sess: CallSession,
+    store: StoreSetting | None,
+    speech_text: str,
+    mode: str,
+) -> Response:
+    settings = get_settings()
+    stt_lang = (
+        store.free_stt_language.strip()
+        if store and getattr(store, "free_stt_language", None) and store.free_stt_language.strip()
+        else settings.free_stt_language
+    )
+    action_endpoint = "free-record" if mode == "record" else "free-input"
+    action_url = f"{settings.normalized_public_base_url}/api/plivo/{action_endpoint}?{urlencode({'call_session_id': sess.id})}"
+
+    def _build_listen_xml(reply: str, mp3: str | None) -> str:
+        if mode == "record":
+            return build_free_record_xml(
+                action_url=action_url, text=reply, mp3_url=mp3, stt_language=stt_lang
+            )
+        return build_free_get_input_xml(
+            action_url=action_url, text=reply, mp3_url=mp3, stt_language=stt_lang
+        )
+
+    if not speech_text:
+        reprompt = "जी, क्या आप लाइन पर हैं? आज का कोई ऑर्डर लिखूँ क्या?"
+        mp3_url = await _build_free_tts_url(reprompt, store)
+        return Response(content=_build_listen_xml(reprompt, mp3_url), media_type=_PLIVO_XML_MEDIA_TYPE)
+
+    company_name = resolve_store_name(store.store_name if store else None, settings.store_name)
+    products = list(
+        (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
+    )
+    product_list_text = await build_prompt_product_list_text(db)
+    tx_rows = list(
+        (
+            await db.execute(
+                select(CallTranscriptTurn)
+                .where(CallTranscriptTurn.call_session_id == sess.id)
+                .order_by(CallTranscriptTurn.id.asc())
+            )
+        ).scalars().all()
+    )
+    history = [
+        {"role": "assistant" if t.speaker == "assistant" else "user", "content": t.text}
+        for t in tx_rows
+        if t.speaker in {"caller", "assistant"}
+    ]
+    current_report = sess.report_json or empty_report(
+        distributor_name=sess.customer_name or "Distributor",
+        distributor_city=sess.distributor_city or "",
+    )
+    system_instruction = build_smart_dukaan_system_instruction(
+        store,
+        caller_number=sess.customer_phone or sess.caller_number,
+        direction=sess.direction,
+        customer_name=sess.customer_name or "",
+        outbound_purpose=sess.outbound_purpose or "morning_order_call",
+        distributor_city=sess.distributor_city or "",
+        product_list_text=product_list_text,
+    )
+    reply_text, should_end, updated_report, provider_used = await generate_free_brain_reply(
+        store=store,
+        products=products,
+        system_instruction=system_instruction,
+        history=history,
+        user_text=speech_text,
+        current_report=current_report,
+        company_name=company_name,
+        distributor_name=sess.customer_name or "Distributor",
+    )
+
+    db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="caller", text=speech_text))
+    db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=reply_text))
+    sess.report_json = updated_report
+    sess.call_outcome_status = updated_report.get("call_status") or "connected"
+    sess.callback_time = updated_report.get("callback_time") or ""
+    sess.questions_to_answer = updated_report.get("questions_to_answer") or ""
+    sess.ai_summary = updated_report.get("summary") or sess.ai_summary
+    sess.gemini_model_used = f"free:{provider_used}"
+    await db.commit()
+
+    mp3_url = await _build_free_tts_url(reply_text, store)
+    if should_end:
+        await _save_free_call_outcome(db, sess, updated_report)
+        return Response(
+            content=build_free_closing_xml(text=reply_text, mp3_url=mp3_url, language=stt_lang),
+            media_type=_PLIVO_XML_MEDIA_TYPE,
+        )
+    return Response(content=_build_listen_xml(reply_text, mp3_url), media_type=_PLIVO_XML_MEDIA_TYPE)
+
+
 @router.api_route("/answer", methods=["GET", "POST"])
 async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
     params, post_params = await _parse_plivo_params(request)
@@ -364,23 +543,14 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
             distributor_city=sess.distributor_city or "",
             today_date=today_date_ist(),
         )
-        db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=opening_line))
-        await db.commit()
-        mp3_url = await _build_free_tts_url(opening_line, store)
-        stt_lang = (
-            store.free_stt_language.strip()
-            if store and getattr(store, "free_stt_language", None) and store.free_stt_language.strip()
-            else settings.free_stt_language
+        return await _build_free_answer_response(
+            db=db,
+            sess=sess,
+            store=store,
+            opening_line=opening_line,
+            call_uuid=call_uuid,
+            endpoint_label="/answer",
         )
-        action_url = f"{settings.normalized_public_base_url}/api/plivo/free-input?{urlencode({'call_session_id': sess.id})}"
-        xml_out = build_free_get_input_xml(
-            action_url=action_url,
-            text=opening_line,
-            mp3_url=mp3_url,
-            stt_language=stt_lang,
-        )
-        logger.info("Plivo /answer returning XML (session=%s): %s", sess.id, xml_out.replace("\n", " "))
-        return Response(content=xml_out, media_type="application/xml")
 
     manager_phone = (
         (store.manager_phone if store and store.manager_phone else "")
@@ -397,7 +567,7 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
         ),
         direction="inbound",
     )
-    return Response(content=xml_body, media_type="application/xml")
+    return Response(content=xml_body, media_type=_PLIVO_XML_MEDIA_TYPE)
 
 
 @router.api_route("/ring", methods=["GET", "POST"])
@@ -517,30 +687,20 @@ async def plivo_outbound_answer_webhook(request: Request, db: AsyncSession = Dep
             custom_opening=sess.outbound_opening_line or "",
             agent_name=agent_name,
         )
-        sess.outbound_opening_line = opening_line
         sess.gemini_model_used = f"free:{(store.free_llm_provider if store and getattr(store, 'free_llm_provider', None) else 'auto')}"
         sess.report_json = sess.report_json or empty_report(
             distributor_name=sess.customer_name or "Distributor",
             distributor_city=sess.distributor_city or "",
             today_date=today_date_ist(),
         )
-        db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=opening_line))
-        await db.commit()
-        mp3_url = await _build_free_tts_url(opening_line, store)
-        stt_lang = (
-            store.free_stt_language.strip()
-            if store and getattr(store, "free_stt_language", None) and store.free_stt_language.strip()
-            else settings.free_stt_language
+        return await _build_free_answer_response(
+            db=db,
+            sess=sess,
+            store=store,
+            opening_line=opening_line,
+            call_uuid=sess.call_uuid or call_uuid,
+            endpoint_label="/outbound-answer",
         )
-        action_url = f"{settings.normalized_public_base_url}/api/plivo/free-input?{urlencode({'call_session_id': sess.id})}"
-        xml_out = build_free_get_input_xml(
-            action_url=action_url,
-            text=opening_line,
-            mp3_url=mp3_url,
-            stt_language=stt_lang,
-        )
-        logger.info("Plivo /answer returning XML (session=%s): %s", sess.id, xml_out.replace("\n", " "))
-        return Response(content=xml_out, media_type="application/xml")
 
     xml_body = build_answer_stream_xml(
         call_uuid=sess.call_uuid,
@@ -553,7 +713,7 @@ async def plivo_outbound_answer_webhook(request: Request, db: AsyncSession = Dep
         direction="outbound",
         outbound_call_id=sess.id,
     )
-    return Response(content=xml_body, media_type="application/xml")
+    return Response(content=xml_body, media_type=_PLIVO_XML_MEDIA_TYPE)
 
 
 @router.post("/stream-status")
@@ -649,7 +809,7 @@ async def plivo_transfer_xml(request: Request, db: AsyncSession = Depends(get_db
         manager_phone=target,
         caller_id=settings.plivo_phone_number,
     )
-    return Response(content=xml_body, media_type="application/xml")
+    return Response(content=xml_body, media_type=_PLIVO_XML_MEDIA_TYPE)
 
 
 @router.post("/dial-action")
@@ -714,7 +874,7 @@ async def plivo_dial_action(request: Request, db: AsyncSession = Depends(get_db)
             await db.refresh(cb)
             await enqueue_and_dispatch_owner_notifications(db, enq, callback=cb)
 
-    return Response(content=build_dial_action_xml(dial_status), media_type="application/xml")
+    return Response(content=build_dial_action_xml(dial_status), media_type=_PLIVO_XML_MEDIA_TYPE)
 
 
 @router.api_route("/free-input", methods=["GET", "POST"])
@@ -730,21 +890,15 @@ async def plivo_free_input_webhook(request: Request, db: AsyncSession = Depends(
     if not is_valid:
         raise HTTPException(status_code=403, detail=f"Invalid Plivo signature: {reason}")
 
-    settings = get_settings()
     sess_id_raw = params.get("call_session_id") or request.query_params.get("call_session_id") or ""
     sess = await db.get(CallSession, int(sess_id_raw)) if str(sess_id_raw).isdigit() else None
     if sess is None:
         return Response(
             content=build_free_closing_xml(text="धन्यवाद, आपका दिन शुभ हो।"),
-            media_type="application/xml",
+            media_type=_PLIVO_XML_MEDIA_TYPE,
         )
 
     store = await db.get(StoreSetting, 1)
-    stt_lang = (
-        store.free_stt_language.strip()
-        if store and getattr(store, "free_stt_language", None) and store.free_stt_language.strip()
-        else settings.free_stt_language
-    )
     speech_text = (
         params.get("Speech")
         or params.get("SpeechResult")
@@ -752,98 +906,70 @@ async def plivo_free_input_webhook(request: Request, db: AsyncSession = Depends(
         or params.get("Digits")
         or ""
     ).strip()
+    logger.info("Plivo /free-input hit call_session_id=%s speech=%r", sess.id, speech_text[:120])
+    return await _handle_free_caller_turn(
+        db=db, sess=sess, store=store, speech_text=speech_text, mode="getinput"
+    )
+
+
+@router.api_route("/free-record", methods=["GET", "POST"])
+async def plivo_free_record_webhook(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
+    """
+    100%-compatible Plivo <Record> callback: fetches recorded caller audio from RecordUrl,
+    transcribes Hindi/Hinglish/English via Groq Whisper (whisper-large-v3-turbo),
+    and replies with Groq LLM + Edge-TTS MP3.
+    """
+    params, post_params = await _parse_plivo_params(request)
+    is_valid, reason = verify_plivo_webhook(
+        request, post_params if request.method.upper() == "POST" else None
+    )
+    if not is_valid:
+        raise HTTPException(status_code=403, detail=f"Invalid Plivo signature: {reason}")
+
+    settings = get_settings()
+    sess_id_raw = params.get("call_session_id") or request.query_params.get("call_session_id") or ""
+    sess = await db.get(CallSession, int(sess_id_raw)) if str(sess_id_raw).isdigit() else None
+    if sess is None:
+        return Response(
+            content=build_free_closing_xml(text="धन्यवाद, आपका दिन शुभ हो।"),
+            media_type=_PLIVO_XML_MEDIA_TYPE,
+        )
+
+    store = await db.get(StoreSetting, 1)
+    record_url = (params.get("RecordUrl") or "").strip()
+    groq_key = (
+        (store.groq_api_key.strip() if store and getattr(store, "groq_api_key", None) else "")
+        or settings.groq_api_key
+    )
+    stt_lang = (
+        store.free_stt_language.strip()
+        if store and getattr(store, "free_stt_language", None) and store.free_stt_language.strip()
+        else settings.free_stt_language
+    )
+    lang_code = stt_lang.split("-")[0].lower() if stt_lang else "hi"
+
+    speech_text = ""
+    if record_url and groq_key:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                rec_resp = await client.get(record_url)
+                rec_resp.raise_for_status()
+                speech_text = await transcribe_audio_with_groq(
+                    rec_resp.content,
+                    api_key=groq_key,
+                    filename="caller.mp3",
+                    language=lang_code,
+                )
+        except Exception as exc:
+            logger.warning("Groq Whisper transcription failed on RecordUrl=%s: %s", record_url, exc)
     logger.info(
-        "Plivo /free-input hit call_session_id=%s speech=%r",
+        "Plivo /free-record hit call_session_id=%s record_url=%s speech=%r",
         sess.id,
+        bool(record_url),
         speech_text[:120],
     )
-
-    action_url = f"{settings.normalized_public_base_url}/api/plivo/free-input?{urlencode({'call_session_id': sess.id})}"
-    if not speech_text:
-        reprompt = "जी, क्या आप लाइन पर हैं? आज का कोई ऑर्डर लिखूँ क्या?"
-        mp3_url = await _build_free_tts_url(reprompt, store)
-        return Response(
-            content=build_free_get_input_xml(
-                action_url=action_url,
-                text=reprompt,
-                mp3_url=mp3_url,
-                stt_language=stt_lang,
-            ),
-            media_type="application/xml",
-        )
-
-    company_name = resolve_store_name(store.store_name if store else None, settings.store_name)
-    products = list(
-        (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
-    )
-    product_list_text = await build_prompt_product_list_text(db)
-    tx_rows = list(
-        (
-            await db.execute(
-                select(CallTranscriptTurn)
-                .where(CallTranscriptTurn.call_session_id == sess.id)
-                .order_by(CallTranscriptTurn.id.asc())
-            )
-        ).scalars().all()
-    )
-    history = [
-        {"role": "assistant" if t.speaker == "assistant" else "user", "content": t.text}
-        for t in tx_rows
-        if t.speaker in {"caller", "assistant"}
-    ]
-    current_report = sess.report_json or empty_report(
-        distributor_name=sess.customer_name or "Distributor",
-        distributor_city=sess.distributor_city or "",
-    )
-    system_instruction = build_smart_dukaan_system_instruction(
-        store,
-        caller_number=sess.customer_phone or sess.caller_number,
-        direction=sess.direction,
-        customer_name=sess.customer_name or "",
-        outbound_purpose=sess.outbound_purpose or "morning_order_call",
-        distributor_city=sess.distributor_city or "",
-        product_list_text=product_list_text,
-    )
-    reply_text, should_end, updated_report, provider_used = await generate_free_brain_reply(
-        store=store,
-        products=products,
-        system_instruction=system_instruction,
-        history=history,
-        user_text=speech_text,
-        current_report=current_report,
-        company_name=company_name,
-        distributor_name=sess.customer_name or "Distributor",
-    )
-
-    db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="caller", text=speech_text))
-    db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=reply_text))
-    sess.report_json = updated_report
-    sess.call_outcome_status = updated_report.get("call_status") or "connected"
-    sess.callback_time = updated_report.get("callback_time") or ""
-    sess.questions_to_answer = updated_report.get("questions_to_answer") or ""
-    sess.ai_summary = updated_report.get("summary") or sess.ai_summary
-    sess.gemini_model_used = f"free:{provider_used}"
-    await db.commit()
-
-    mp3_url = await _build_free_tts_url(reply_text, store)
-    if should_end:
-        await _save_free_call_outcome(db, sess, updated_report)
-        return Response(
-            content=build_free_closing_xml(
-                text=reply_text,
-                mp3_url=mp3_url,
-                language=stt_lang,
-            ),
-            media_type="application/xml",
-        )
-    return Response(
-        content=build_free_get_input_xml(
-            action_url=action_url,
-            text=reply_text,
-            mp3_url=mp3_url,
-            stt_language=stt_lang,
-        ),
-        media_type="application/xml",
+    return await _handle_free_caller_turn(
+        db=db, sess=sess, store=store, speech_text=speech_text, mode="record"
     )
 
 

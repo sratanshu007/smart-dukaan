@@ -629,12 +629,18 @@ async def _initiate_outbound_call_internal(
 
     store = await db.get(StoreSetting, 1)
     company_name = resolve_store_name(store.store_name if store else None, settings.store_name)
+    agent_name = (
+        store.agent_name.strip()
+        if store and getattr(store, "agent_name", None) and store.agent_name.strip()
+        else DEFAULT_AGENT_NAME
+    )
     opening_line = build_outbound_opening_line(
         company_name=company_name,
         customer_name=body.customer_name,
         outbound_purpose=body.call_purpose,
         outbound_context=body.context_note,
         custom_opening=body.opening_line,
+        agent_name=agent_name,
     )
     from_num = normalize_indian_phone(settings.plivo_phone_number, with_plus=True) or settings.plivo_phone_number or "Plivo-DID"
 

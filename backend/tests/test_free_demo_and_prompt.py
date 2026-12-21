@@ -187,3 +187,22 @@ async def test_live_plivo_free_voice_webhooks_e2e(monkeypatch):
         assert t3.status_code == 200
         assert "<Hangup" in t3.text
 
+        # Retry fallback check: 2nd /answer hit on same CallUUID auto-switches to <Record>
+        ans_1 = await client.post(
+            "/api/plivo/answer",
+            data={"CallUUID": "plivo-retry-test-999", "From": "+919876543210", "To": "+918065585429"},
+        )
+        assert ans_1.status_code == 200
+        assert "text/xml" in ans_1.headers.get("content-type", "")
+        assert '<?xml version="1.0" encoding="UTF-8"?>' in ans_1.text
+        assert "<GetInput" in ans_1.text
+        assert 'speechEndTimeout="3"' in ans_1.text
+
+        ans_2 = await client.post(
+            "/api/plivo/answer",
+            data={"CallUUID": "plivo-retry-test-999", "From": "+919876543210", "To": "+918065585429"},
+        )
+        assert ans_2.status_code == 200
+        assert "<Record" in ans_2.text
+        assert "/api/plivo/free-record?call_session_id=" in ans_2.text
+

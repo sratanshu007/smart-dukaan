@@ -161,21 +161,56 @@ async def _call_groq_llm(
 ) -> str:
     url = "https://api.groq.com/openai/v1/chat/completions"
     messages = [{"role": "system", "content": system_prompt}] + history
+    candidates = [model or "llama-3.3-70b-versatile"]
+    if "llama-3.1-8b-instant" not in candidates:
+        candidates.append("llama-3.1-8b-instant")
+
+    last_exc: Exception | None = None
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        for cand_model in candidates:
+            try:
+                resp = await client.post(
+                    url,
+                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": cand_model,
+                        "messages": messages,
+                        "temperature": 0.35,
+                        "max_tokens": 420,
+                        "response_format": {"type": "json_object"},
+                    },
+                )
+                resp.raise_for_status()
+                data = resp.json()
+                return str(data["choices"][0]["message"]["content"])
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("Groq model %s failed: %s", cand_model, exc)
+    assert last_exc is not None
+    raise last_exc
+
+
+async def transcribe_audio_with_groq(
+    audio_bytes: bytes,
+    *,
+    api_key: str,
+    filename: str = "caller.mp3",
+    language: str = "hi",
+) -> str:
+    """Free Whisper STT using Groq's whisper-large-v3-turbo endpoint."""
+    if not audio_bytes or not api_key:
+        return ""
+    url = "https://api.groq.com/openai/v1/audio/transcriptions"
     async with httpx.AsyncClient(timeout=20.0) as client:
         resp = await client.post(
             url,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={
-                "model": model or "llama-3.3-70b-versatile",
-                "messages": messages,
-                "temperature": 0.35,
-                "max_tokens": 420,
-                "response_format": {"type": "json_object"},
-            },
+            headers={"Authorization": f"Bearer {api_key}"},
+            data={"model": "whisper-large-v3-turbo", "language": language},
+            files={"file": (filename, audio_bytes, "audio/mpeg")},
         )
         resp.raise_for_status()
         data = resp.json()
-        return str(data["choices"][0]["message"]["content"])
+        return str(data.get("text") or "").strip()
 
 
 async def _call_ollama_llm(

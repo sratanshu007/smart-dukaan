@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.db.base import AsyncSessionLocal
-from app.db.models import CallbackRequest, CallSession, CallTranscriptTurn, CustomerEnquiry, NotificationDelivery
+from app.db.models import CallbackRequest, CallSession, CallTranscriptTurn, CustomerEnquiry, NotificationDelivery, StoreSetting
 from app.main import app
 from app.tools.store_tools import execute_gemini_tool
 
@@ -157,6 +157,14 @@ def test_full_plivo_stream_websocket_order_call_e2e(monkeypatch) -> None:
         "app.services.summary_service._generate_gemini_summary", return_value=None
     ):
         with TestClient(app) as client:
+            async def _set_gemini_mode() -> None:
+                async with AsyncSessionLocal() as db:
+                    st = await db.get(StoreSetting, 1)
+                    if st:
+                        st.voice_engine_mode = "gemini_live"
+                        await db.commit()
+
+            asyncio.run(_set_gemini_mode())
             ans = client.post(
                 "/api/plivo/answer",
                 data={"CallUUID": "e2e-sdz-order-500", "From": "+919876543210", "To": "+912240011223"},
@@ -405,6 +413,14 @@ def test_outbound_call_notes_unlisted_custom_request_e2e(monkeypatch) -> None:
         "app.voice.call_bridge.GeminiLiveSessionRunner", FakeOutboundCustomGeminiRunner
     ), patch("app.services.summary_service._generate_gemini_summary", return_value=None):
         with TestClient(app) as client:
+            async def _set_gemini_mode2() -> None:
+                async with AsyncSessionLocal() as db:
+                    st = await db.get(StoreSetting, 1)
+                    if st:
+                        st.voice_engine_mode = "gemini_live"
+                        await db.commit()
+
+            asyncio.run(_set_gemini_mode2())
             tok = client.post(
                 "/api/auth/login",
                 json={"username": "admin", "password": "SmartDukaan@2026"},
@@ -515,5 +531,14 @@ def test_outbound_call_notes_unlisted_custom_request_e2e(monkeypatch) -> None:
                     assert "Milk Rusk 300gm" in enq.product_interested
 
             asyncio.run(_check_out_db())
+
+            async def _restore_free_mode() -> None:
+                async with AsyncSessionLocal() as db:
+                    st = await db.get(StoreSetting, 1)
+                    if st:
+                        st.voice_engine_mode = "free_demo"
+                        await db.commit()
+
+            asyncio.run(_restore_free_mode())
 
     get_settings.cache_clear()

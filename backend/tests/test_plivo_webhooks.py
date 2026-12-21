@@ -4,6 +4,8 @@ from fastapi.testclient import TestClient
 import plivo.utils
 
 from app.core.config import get_settings
+from app.db.base import AsyncSessionLocal
+from app.db.models import StoreSetting
 from app.main import app
 
 
@@ -31,6 +33,17 @@ def test_plivo_signature_verification_and_idempotency(monkeypatch) -> None:
     get_settings.cache_clear()
 
     with TestClient(app) as client:
+        import asyncio
+
+        async def _set_mode(mode: str) -> None:
+            async with AsyncSessionLocal() as db:
+                st = await db.get(StoreSetting, 1)
+                if st:
+                    st.voice_engine_mode = mode
+                    await db.commit()
+
+        asyncio.run(_set_mode("gemini_live"))
+
         # 1. Unsigned webhook must be rejected with 403
         unauth = client.post("/api/plivo/answer", data={"CallUUID": "call-unauth-1"})
         assert unauth.status_code == 403
@@ -46,7 +59,7 @@ def test_plivo_signature_verification_and_idempotency(monkeypatch) -> None:
         )
         ok = client.post("/api/plivo/answer", data=form, headers=headers)
         assert ok.status_code == 200
-        assert "application/xml" in ok.headers["content-type"]
+        assert "text/xml" in ok.headers["content-type"] or "application/xml" in ok.headers["content-type"]
         assert "<Stream" in ok.text
         assert 'bidirectional="true"' in ok.text
         assert 'keepCallAlive="true"' in ok.text
@@ -157,5 +170,6 @@ def test_plivo_signature_verification_and_idempotency(monkeypatch) -> None:
                 "POST", "http://testserver/api/plivo/hangup", "test_plivo_token_secret", hangup_form
             ),
         ).status_code == 200
+        asyncio.run(_set_mode("free_demo"))
 
     get_settings.cache_clear()
