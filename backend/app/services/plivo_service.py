@@ -167,7 +167,7 @@ def build_free_record_xml(
     stt_language: str = "hi-IN",
     fallback_timeout_text: str = "Dhanyavaad, aapka din shubh ho.",
     max_length: int = 20,
-    timeout: int = 2,
+    timeout: int = 4,
 ) -> str:
     """
     100%-compatible fallback for any Plivo account where <GetInput inputType="speech">

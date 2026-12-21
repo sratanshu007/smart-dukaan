@@ -1027,8 +1027,17 @@ async def plivo_free_record_webhook(request: Request, db: AsyncSession = Depends
     lang_code = stt_lang.split("-")[0].lower() if stt_lang else "hi"
 
     speech_text = ""
-    rec_dur = int(float(params.get("RecordingDuration") or params.get("RecordingDurationMs") or 1000))
-    if record_url and groq_key and rec_dur >= 1:
+    raw_dur = params.get("RecordingDuration")
+    raw_dur_ms = params.get("RecordingDurationMs")
+    has_audio = True
+    try:
+        if raw_dur_ms is not None and float(raw_dur_ms) <= 150:
+            has_audio = False
+        elif raw_dur is not None and float(raw_dur) <= 0.15:
+            has_audio = False
+    except (TypeError, ValueError):
+        has_audio = True
+    if record_url and groq_key and has_audio:
         try:
             custom_cat = (
                 store.custom_catalogue_text.strip()
