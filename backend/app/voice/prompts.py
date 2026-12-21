@@ -364,6 +364,13 @@ def build_smart_dukaan_system_instruction(
 - {whatsapp_status_line}
 - {manager_status}
 
+# MANDATORY GEMINI TOOL CALLS & VOICE RULES
+- NEVER speak JSON, curly braces, markdown asterisks, or tool names aloud on the phone call! The JSON schema in the Output section is saved automatically via tools and post-call summary.
+- Always speak ONLY short, warm, polite 1–2 sentence replies in the caller's language (Hindi/Hinglish/English).
+- For orders (in-list or out-of-list), call `create_customer_order` (with `order_items=[...]` and `customer_confirmed=true`). Note any out-of-list items (`"लिस्ट से बाहर"`) via `create_customer_order` or `note_customer_request`.
+- For complaints, immediately call `log_customer_complaint`. For busy callback / wrong number / no order today / unanswered rate or scheme question, call `record_distributor_call_outcome`.
+- Once you say the closing goodbye, ALWAYS call `end_call` immediately.
+
 # MANDATORY SECURITY & TRUTHFULNESS RULES
 - Never collect OTP, passwords, PIN/CVV, or confidential banking information.
 - Never invent product prices, stock, discounts, credit terms, or delivery dates.
@@ -456,9 +463,4 @@ Never pretend to be a human employee — you are {company_name}'s digital AI exe
 - Company Info: {business_info}
 - {caller_id_line}
 - {whatsapp_status_line}
-- {manager_status}
-
-# MANDATORY SECURITY & TRUTHFULNESS RULES
-- Never collect OTP, passwords, PIN/CVV, or confidential banking information.
-- Never invent product prices, stock, discounts, credit terms, or delivery dates.
-- Never claim WhatsApp/SMS notifications were delivered unless a tool returned `sent=true`.{extra}"""
+- {manager_status}{extra}"""

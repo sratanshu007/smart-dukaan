@@ -166,13 +166,13 @@ export const App: React.FC = () => {
           <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
             <Activity size={16} color="#0f766e" />
             <span>
-              <strong>AI Brain:</strong>{" "}
-              <span style={{ color: "#0f766e", fontWeight: 600 }}>
-                {status?.free_voice?.groq_ready
-                  ? "Groq Ready"
-                  : status?.gemini.connected
-                  ? "Gemini Ready"
-                  : "Built-in Ready"}
+              <strong>Voice Engine:</strong>{" "}
+              <span style={{ color: status?.gemini.connected ? "#0f766e" : "#b45309", fontWeight: 600 }}>
+                {status?.gemini.connected
+                  ? `Gemini Live (${status.gemini.model})`
+                  : status?.gemini.status === "missing_api_key"
+                  ? "Add GEMINI_API_KEY on Render"
+                  : status?.gemini.status || "Connecting..."}
               </span>
             </span>
             <span style={{ color: "var(--border-strong)" }}>|</span>

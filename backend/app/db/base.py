@@ -60,7 +60,7 @@ _SCHEMA_COLUMN_MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("custom_system_prompt", "TEXT NOT NULL DEFAULT ''"),
         ("custom_catalogue_text", "TEXT NOT NULL DEFAULT ''"),
         ("agent_name", "VARCHAR(80) NOT NULL DEFAULT 'प्रिया'"),
-        ("voice_engine_mode", "VARCHAR(32) NOT NULL DEFAULT 'free_demo'"),
+        ("voice_engine_mode", "VARCHAR(32) NOT NULL DEFAULT 'gemini_live'"),
         ("free_llm_provider", "VARCHAR(32) NOT NULL DEFAULT 'auto'"),
         ("ollama_base_url", "VARCHAR(200) NOT NULL DEFAULT 'http://localhost:11434'"),
         ("ollama_model", "VARCHAR(120) NOT NULL DEFAULT 'qwen2.5:3b'"),

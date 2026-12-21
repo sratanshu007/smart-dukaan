@@ -71,15 +71,12 @@ _PLIVO_XML_MEDIA_TYPE = "text/xml; charset=utf-8"
 
 
 def _use_free_voice_engine(store: StoreSetting | None) -> bool:
-    settings = get_settings()
     mode = (
-        (store.voice_engine_mode if store and getattr(store, "voice_engine_mode", None) else "free_demo")
+        (store.voice_engine_mode if store and getattr(store, "voice_engine_mode", None) else "gemini_live")
         .strip()
         .lower()
     )
-    if mode != "gemini_live":
-        return True
-    return not bool(settings.gemini_api_key)
+    return mode == "free_demo"
 
 
 async def _build_free_tts_url(text: str, store: StoreSetting | None) -> str | None:

@@ -12,6 +12,11 @@ async def test_dynamic_prompt_and_free_demo_call_flow():
     await init_db()
     async with AsyncSessionLocal() as db:
         await ensure_seed_data(db)
+        from app.db.models import StoreSetting
+        st = await db.get(StoreSetting, 1)
+        if st:
+            st.voice_engine_mode = "free_demo"
+            await db.commit()
 
     settings = get_settings()
     async with AsyncClient(
@@ -144,6 +149,11 @@ async def test_live_plivo_free_voice_webhooks_e2e(monkeypatch):
     await init_db()
     async with AsyncSessionLocal() as db:
         await ensure_seed_data(db)
+        from app.db.models import StoreSetting
+        st = await db.get(StoreSetting, 1)
+        if st:
+            st.voice_engine_mode = "free_demo"
+            await db.commit()
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
@@ -305,5 +315,11 @@ async def test_live_plivo_free_voice_webhooks_e2e(monkeypatch):
             assert "<Hangup" in sil_2.text
 
         plivo_mod._PREFER_RECORD_FALLBACK = False
+        async with AsyncSessionLocal() as db:
+            from app.db.models import StoreSetting
+            st = await db.get(StoreSetting, 1)
+            if st:
+                st.voice_engine_mode = "gemini_live"
+                await db.commit()
         get_settings.cache_clear()
 

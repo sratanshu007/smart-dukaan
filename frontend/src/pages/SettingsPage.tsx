@@ -495,11 +495,11 @@ export const SettingsPage: React.FC = () => {
                 <label style={{ fontSize: 12.5, fontWeight: 600 }}>Voice Engine Mode</label>
                 <select
                   className="select"
-                  value={settings.voice_engine_mode || "free_demo"}
+                  value={settings.voice_engine_mode || "gemini_live"}
                   onChange={(e) => setSettings({ ...settings, voice_engine_mode: e.target.value })}
                 >
-                  <option value="free_demo">₹0 Free Mode (Groq / Built-in + Edge-TTS + Plivo/Web STT)</option>
-                  <option value="gemini_live">Gemini Live Native Audio (Paid API)</option>
+                  <option value="gemini_live">Gemini 4 Live Native Audio (Real-time Streaming — Recommended)</option>
+                  <option value="free_demo">₹0 Free Mode (Groq / Built-in + Edge-TTS + Record STT)</option>
                 </select>
               </div>
               <div>

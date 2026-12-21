@@ -95,7 +95,7 @@ class PlivoGeminiCallBridge:
     async def _ensure_call_session(self) -> tuple[CallSession, StoreSetting | None, str]:
         async with AsyncSessionLocal() as db:
             store = await db.get(StoreSetting, 1)
-            product_list_text = await build_prompt_product_list_text(db)
+            product_list_text = await build_prompt_product_list_text(db, store=store)
             session: CallSession | None = None
             if self.outbound_call_id is not None:
                 session = await db.get(CallSession, self.outbound_call_id)

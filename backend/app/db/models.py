@@ -67,7 +67,7 @@ class StoreSetting(Base):
     custom_system_prompt: Mapped[str] = mapped_column(Text, default="")
     custom_catalogue_text: Mapped[str] = mapped_column(Text, default="")
     agent_name: Mapped[str] = mapped_column(String(80), default="प्रिया")
-    voice_engine_mode: Mapped[str] = mapped_column(String(32), default="free_demo")
+    voice_engine_mode: Mapped[str] = mapped_column(String(32), default="gemini_live")
     free_llm_provider: Mapped[str] = mapped_column(String(32), default="auto")
     ollama_base_url: Mapped[str] = mapped_column(
         String(200), default="http://localhost:11434"

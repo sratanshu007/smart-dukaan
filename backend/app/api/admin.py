@@ -366,7 +366,7 @@ def _ser_settings(s: StoreSetting) -> dict[str, Any]:
             else DEFAULT_DISTRIBUTOR_PRODUCT_LIST
         ),
         "agent_name": (getattr(s, "agent_name", None) or DEFAULT_AGENT_NAME),
-        "voice_engine_mode": (getattr(s, "voice_engine_mode", None) or "free_demo"),
+        "voice_engine_mode": (getattr(s, "voice_engine_mode", None) or "gemini_live"),
         "free_llm_provider": (getattr(s, "free_llm_provider", None) or "auto"),
         "ollama_base_url": (getattr(s, "ollama_base_url", None) or app_settings.ollama_base_url),
         "ollama_model": (getattr(s, "ollama_model", None) or app_settings.ollama_model),
