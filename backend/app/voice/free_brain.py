@@ -42,6 +42,7 @@ SUPPORTED_FREE_TTS_VOICES = [
 
 _JSON_BLOCK_RE = re.compile(r"\{[\s\S]*\}")
 _NUMBER_RE = re.compile(r"\b(\d+(?:\.\d+)?)\b")
+_GROQ_MODELS_CACHE: tuple[float, list[str]] | None = None
 
 
 def empty_report(
@@ -152,6 +153,59 @@ def _parse_llm_json(raw_text: str) -> tuple[str, bool, dict[str, Any] | None]:
     return clean, ("[end_call]" in text.lower()), None
 
 
+async def _discover_groq_chat_models(api_key: str) -> list[str]:
+    """Query /openai/v1/models and rank active chat models so 404s never kill Groq."""
+    global _GROQ_MODELS_CACHE
+    import time
+
+    now = time.monotonic()
+    if _GROQ_MODELS_CACHE and (now - _GROQ_MODELS_CACHE[0]) < 300.0:
+        return _GROQ_MODELS_CACHE[1]
+
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        resp = await client.get(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+
+    raw_ids = [
+        str(m.get("id") or "")
+        for m in (data.get("data") or [])
+        if isinstance(m, dict) and m.get("active", True)
+    ]
+    blocked_substrings = ("whisper", "tts", "guard", "safeguard", "orpheus", "playai", "embed")
+    chat_ids = [
+        mid
+        for mid in raw_ids
+        if mid and not any(b in mid.lower() for b in blocked_substrings)
+    ]
+
+    def _rank(mid: str) -> tuple[int, str]:
+        low = mid.lower()
+        for idx, pref in enumerate(
+            [
+                "openai/gpt-oss-120b",
+                "llama-3.3-70b",
+                "llama-4",
+                "qwen",
+                "openai/gpt-oss-20b",
+                "llama-3.1",
+                "llama3",
+                "gemma",
+            ]
+        ):
+            if pref in low:
+                return (idx, mid)
+        return (50, mid)
+
+    ranked = sorted(chat_ids, key=_rank)
+    logger.info("Discovered Groq active chat models: %s", ranked[:6])
+    _GROQ_MODELS_CACHE = (now, ranked)
+    return ranked
+
+
 async def _call_groq_llm(
     *,
     api_key: str,
@@ -161,31 +215,69 @@ async def _call_groq_llm(
 ) -> str:
     url = "https://api.groq.com/openai/v1/chat/completions"
     messages = [{"role": "system", "content": system_prompt}] + history
-    candidates = [model or "llama-3.3-70b-versatile"]
-    if "llama-3.1-8b-instant" not in candidates:
-        candidates.append("llama-3.1-8b-instant")
+    candidates = [
+        m
+        for m in [
+            model,
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+        ]
+        if m
+    ]
+    # Deduplicate preserving order
+    candidates = list(dict.fromkeys(candidates))
 
     last_exc: Exception | None = None
+    discovered_added = False
     async with httpx.AsyncClient(timeout=20.0) as client:
-        for cand_model in candidates:
+        idx = 0
+        while idx < len(candidates):
+            cand_model = candidates[idx]
+            idx += 1
             try:
+                payload: dict[str, Any] = {
+                    "model": cand_model,
+                    "messages": messages,
+                    "temperature": 0.35,
+                    "max_tokens": 420,
+                }
+                # Only pass response_format json_object if model supports it cleanly
+                if "guard" not in cand_model.lower():
+                    payload["response_format"] = {"type": "json_object"}
                 resp = await client.post(
                     url,
                     headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                    json={
-                        "model": cand_model,
-                        "messages": messages,
-                        "temperature": 0.35,
-                        "max_tokens": 420,
-                        "response_format": {"type": "json_object"},
-                    },
+                    json=payload,
                 )
-                resp.raise_for_status()
+                if resp.status_code == 400 and "response_format" in resp.text:
+                    payload.pop("response_format", None)
+                    resp = await client.post(
+                        url,
+                        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                        json=payload,
+                    )
+                if resp.status_code >= 400:
+                    logger.warning(
+                        "Groq model %s HTTP %s: %s",
+                        cand_model,
+                        resp.status_code,
+                        resp.text[:250],
+                    )
+                    if resp.status_code == 404 and not discovered_added:
+                        discovered_added = True
+                        try:
+                            for dm in await _discover_groq_chat_models(api_key):
+                                if dm not in candidates:
+                                    candidates.append(dm)
+                        except Exception as disc_exc:
+                            logger.warning("Groq model discovery failed: %s", disc_exc)
+                    resp.raise_for_status()
                 data = resp.json()
                 return str(data["choices"][0]["message"]["content"])
             except Exception as exc:
                 last_exc = exc
-                logger.warning("Groq model %s failed: %s", cand_model, exc)
     assert last_exc is not None
     raise last_exc
 
@@ -196,16 +288,23 @@ async def transcribe_audio_with_groq(
     api_key: str,
     filename: str = "caller.mp3",
     language: str = "hi",
+    prompt: str = "",
 ) -> str:
     """Free Whisper STT using Groq's whisper-large-v3-turbo endpoint."""
     if not audio_bytes or not api_key:
         return ""
     url = "https://api.groq.com/openai/v1/audio/transcriptions"
+    form_data: dict[str, str] = {
+        "model": "whisper-large-v3-turbo",
+        "language": language,
+    }
+    if prompt.strip():
+        form_data["prompt"] = prompt.strip()[:400]
     async with httpx.AsyncClient(timeout=20.0) as client:
         resp = await client.post(
             url,
             headers={"Authorization": f"Bearer {api_key}"},
-            data={"model": "whisper-large-v3-turbo", "language": language},
+            data=form_data,
             files={"file": (filename, audio_bytes, "audio/mpeg")},
         )
         resp.raise_for_status()
@@ -620,6 +719,8 @@ async def generate_free_brain_reply(
                 return reply, should_end, _merge_report(current_report, patch), f"groq ({groq_model})"
 
             if provider == "ollama" and ollama_url:
+                if selected != "ollama" and settings.render_external_url and "localhost" in ollama_url:
+                    continue
                 raw = await _call_ollama_llm(
                     base_url=ollama_url,
                     model=ollama_model,

@@ -62,6 +62,7 @@ _FREE_TTS_TTL_SECONDS = 300.0
 # Track recent /answer hits by call_uuid so if Plivo retries fallback within 10s
 # (e.g. if <GetInput speech> isn't supported on that account), we auto-switch to <Record> + Groq Whisper!
 _RECENT_ANSWER_CALLS: dict[str, float] = {}
+_PREFER_RECORD_FALLBACK = False
 _PLIVO_XML_MEDIA_TYPE = "text/xml; charset=utf-8"
 
 
@@ -288,13 +289,17 @@ async def _find_call_session(
 
 
 def _is_plivo_retry_fallback(call_uuid: str) -> bool:
+    global _PREFER_RECORD_FALLBACK
     now = time.monotonic()
     stale = [k for k, ts in _RECENT_ANSWER_CALLS.items() if now - ts > 15.0]
     for k in stale:
         _RECENT_ANSWER_CALLS.pop(k, None)
     prev = _RECENT_ANSWER_CALLS.get(call_uuid)
     _RECENT_ANSWER_CALLS[call_uuid] = now
-    return prev is not None and (now - prev) <= 10.0
+    if prev is not None and (now - prev) <= 10.0:
+        _PREFER_RECORD_FALLBACK = True
+        return True
+    return _PREFER_RECORD_FALLBACK
 
 
 async def _build_free_answer_response(
@@ -951,6 +956,10 @@ async def plivo_free_record_webhook(request: Request, db: AsyncSession = Depends
     speech_text = ""
     if record_url and groq_key:
         try:
+            active_prods = list(
+                (await db.execute(select(Product.name).where(Product.is_active.is_(True)).limit(15))).scalars().all()
+            )
+            whisper_hint = ", ".join(active_prods + ["CB", "carton", "order", "ऑर्डर"])
             async with httpx.AsyncClient(timeout=15.0) as client:
                 rec_resp = await client.get(record_url)
                 rec_resp.raise_for_status()
@@ -959,6 +968,7 @@ async def plivo_free_record_webhook(request: Request, db: AsyncSession = Depends
                     api_key=groq_key,
                     filename="caller.mp3",
                     language=lang_code,
+                    prompt=whisper_hint,
                 )
         except Exception as exc:
             logger.warning("Groq Whisper transcription failed on RecordUrl=%s: %s", record_url, exc)

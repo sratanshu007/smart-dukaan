@@ -206,3 +206,6 @@ async def test_live_plivo_free_voice_webhooks_e2e(monkeypatch):
         assert "<Record" in ans_2.text
         assert "/api/plivo/free-record?call_session_id=" in ans_2.text
 
+        import app.api.plivo as plivo_mod
+        plivo_mod._PREFER_RECORD_FALLBACK = False
+
