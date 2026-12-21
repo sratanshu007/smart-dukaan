@@ -120,11 +120,16 @@ def build_free_get_input_xml(
     speech_end_timeout: int = 1,
 ) -> str:
     """
-    Build Plivo <GetInput inputType="speech"> XML for live PSTN calls using our
-    zero-cost Brain + Free Edge-TTS MP3 (or <Speak> fallback) and Plivo speech STT.
-    Note: Plivo accepts "dtmf", "speech", or "dtmf speech" (NOT "speech dtmf").
+    Build Plivo XML that FIRST plays Priya's natural Edge-TTS MP3 (or <Speak> fallback)
+    at the top level of <Response> so audio is guaranteed to play reliably even if ASR
+    has issues, and THEN opens <GetInput inputType="speech"> to listen for the reply.
     """
     response = plivo.xml.ResponseElement()
+    if mp3_url:
+        response.add(plivo.xml.PlayElement(mp3_url))
+    else:
+        response.add(plivo.xml.SpeakElement(text, language=stt_language or "hi-IN"))
+
     get_input = plivo.xml.GetInputElement(
         action=action_url,
         method="POST",
@@ -134,11 +139,9 @@ def build_free_get_input_xml(
         execution_timeout=int(execution_timeout),
         redirect=True,
     )
-    if mp3_url:
-        get_input.add(plivo.xml.PlayElement(mp3_url))
-    else:
-        get_input.add(plivo.xml.SpeakElement(text, language=stt_language or "hi-IN"))
+    get_input.add(plivo.xml.WaitElement(length=1))
     response.add(get_input)
+
     response.add(
         plivo.xml.SpeakElement(fallback_timeout_text, language="en-IN")
     )

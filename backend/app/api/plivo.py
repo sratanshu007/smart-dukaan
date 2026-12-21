@@ -119,8 +119,14 @@ async def serve_free_tts_mp3(token: str, request: Request) -> Response:
         "Cache-Control": "no-store",
     }
     if request.method.upper() == "HEAD":
+        logger.info("Plivo TTS HEAD token=%s bytes=%d ua=%s", token, len(audio_bytes), request.headers.get("user-agent"))
         return Response(status_code=200, media_type="audio/mpeg", headers=headers)
-    logger.info("Serving Edge-TTS MP3 to Plivo token=%s bytes=%d", token, len(audio_bytes))
+    logger.info(
+        "Serving Edge-TTS MP3 to Plivo token=%s bytes=%d ua=%s",
+        token,
+        len(audio_bytes),
+        request.headers.get("user-agent"),
+    )
     return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
 
 
@@ -582,11 +588,14 @@ async def plivo_hangup_webhook(request: Request, db: AsyncSession = Depends(get_
     hangup_cause = params.get("HangupCause") or params.get("HangupCauseName") or ""
     duration = int(float(params.get("Duration") or params.get("BillDuration") or 0))
     logger.info(
-        "Plivo /hangup hit call_uuid=%s status=%s cause=%s duration=%s",
+        "Plivo /hangup hit call_uuid=%s status=%s cause=%s code=%s src=%s duration=%s params=%s",
         call_uuid,
         call_status,
         hangup_cause,
+        params.get("HangupCauseCode"),
+        params.get("HangupSource"),
         duration,
+        {k: v for k, v in params.items() if k in {"CallStatus", "HangupCause", "HangupCauseName", "HangupCauseCode", "HangupSource", "Duration", "BillDuration", "Error", "Event", "Direction"}},
     )
 
     event_key = f"hangup:{call_uuid or request_uuid or outbound_call_id}:{call_status}:{hangup_cause}"
