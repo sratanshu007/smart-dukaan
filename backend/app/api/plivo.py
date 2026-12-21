@@ -87,9 +87,13 @@ async def _build_free_tts_url(text: str, store: StoreSetting | None) -> str | No
         or settings.free_tts_voice
         or "hi-IN-SwaraNeural"
     )
-    mp3_bytes, err = await synthesize_edge_tts_mp3(text, voice=voice)
+    try:
+        mp3_bytes, err = await synthesize_edge_tts_mp3(text, voice=voice)
+    except Exception as exc:
+        logger.warning("Free Edge-TTS exception, falling back to Plivo <Speak>: %s", exc)
+        return None
     if not mp3_bytes:
-        logger.debug("Free Edge-TTS fallback to Plivo <Speak>: %s", err)
+        logger.warning("Free Edge-TTS fallback to Plivo <Speak>: %s", err)
         return None
     now = time.monotonic()
     # Prune expired entries
@@ -261,8 +265,16 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
         request, post_params if request.method.upper() == "POST" else None
     )
     if not is_valid:
-        logger.warning("Rejected Plivo /answer webhook: %s", reason)
+        logger.warning(
+            "Rejected Plivo /answer webhook url=%s reason=%s", request.url, reason
+        )
         raise HTTPException(status_code=403, detail=f"Invalid Plivo signature: {reason}")
+    logger.info(
+        "Plivo /answer hit call_uuid=%s from=%s to=%s",
+        params.get("CallUUID"),
+        params.get("From"),
+        params.get("To"),
+    )
 
     settings = get_settings()
     call_uuid = params.get("CallUUID") or params.get("ALegUUID") or f"call-{int(datetime.now(timezone.utc).timestamp())}"
@@ -417,8 +429,19 @@ async def plivo_outbound_answer_webhook(request: Request, db: AsyncSession = Dep
         request, post_params if request.method.upper() == "POST" else None
     )
     if not is_valid:
-        logger.warning("Rejected Plivo /outbound-answer webhook: %s", reason)
+        logger.warning(
+            "Rejected Plivo /outbound-answer webhook url=%s reason=%s",
+            request.url,
+            reason,
+        )
         raise HTTPException(status_code=403, detail=f"Invalid Plivo signature: {reason}")
+    logger.info(
+        "Plivo /outbound-answer hit call_uuid=%s from=%s to=%s outbound_call_id=%s",
+        params.get("CallUUID"),
+        params.get("From"),
+        params.get("To"),
+        params.get("outbound_call_id") or request.query_params.get("outbound_call_id"),
+    )
 
     settings = get_settings()
     call_uuid = params.get("CallUUID") or f"out-{int(datetime.now(timezone.utc).timestamp())}"

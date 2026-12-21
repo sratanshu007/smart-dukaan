@@ -304,6 +304,13 @@ async def initiate_plivo_outbound_call(
     hangup_url = f"{public_base}/api/plivo/hangup?{qs}"
 
     try:
+        logger.info(
+            "Initiating Plivo outbound call from=%s to=%s answer_url=%s ring_timeout=%s",
+            from_number,
+            target,
+            answer_url,
+            ring_timeout,
+        )
         client = plivo.RestClient(settings.plivo_auth_id, settings.plivo_auth_token)
         res = await asyncio.to_thread(
             client.calls.create,
@@ -320,6 +327,7 @@ async def initiate_plivo_outbound_call(
             ring_timeout=max(15, min(int(ring_timeout), 120)),
             time_limit=max(60, min(int(time_limit), 3600)),
         )
+        logger.info("Plivo outbound call created to=%s resp=%s", target, res)
         req_uuid: str | None = None
         if isinstance(res, dict):
             val = res.get("request_uuid")

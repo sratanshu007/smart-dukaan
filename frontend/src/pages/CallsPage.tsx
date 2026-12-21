@@ -211,6 +211,57 @@ export const CallsPage: React.FC<Props> = ({
         </div>
       )}
 
+      {status && (
+        <div
+          className="card card-pad"
+          style={{
+            marginBottom: 14,
+            background: status.plivo.compliance.outbound_ready ? "#f0fdf4" : "#fffbeb",
+            border: status.plivo.compliance.outbound_ready ? "1px solid #bbf7d0" : "1px solid #fde68a",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+          }}
+        >
+          <div style={{ display: "grid", gap: 4 }}>
+            <div style={{ fontWeight: 700, fontSize: 13.5, color: status.plivo.compliance.outbound_ready ? "#166534" : "#92400e" }}>
+              {status.plivo.compliance.outbound_ready
+                ? "Live Plivo Calling Ready (₹0 Free Brain + Plivo Speech STT + Free TTS)"
+                : "Live Plivo Calling Setup Incomplete — Neeche check karein:"}
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, fontSize: 12, color: "#334155" }}>
+              <span>
+                {status.plivo.compliance.plivo_credentials_set ? "✅" : "❌"} Plivo Auth ID/Token
+              </span>
+              <span>
+                {status.plivo.compliance.plivo_number_configured ? "✅" : "❌"} Plivo Number ({status.plivo.compliance.plivo_number || "Not set"})
+              </span>
+              <span>
+                {status.plivo.compliance.https_webhook_url_ready ? "✅" : "❌"} HTTPS URL ({status.plivo.compliance.public_base_url})
+              </span>
+              <span>
+                ✅ Free Brain ({status.free_voice?.groq_ready ? "Groq Ready" : "Built-in Ready"})
+              </span>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                const url = `${status.plivo.compliance.public_base_url || window.location.origin}/api/plivo/answer`;
+                navigator.clipboard.writeText(url).catch(() => {});
+                setDialFeedback(`Copied Plivo Answer URL: ${url}`);
+              }}
+            >
+              <Copy size={13} /> Copy Answer URL
+            </button>
+          </div>
+        </div>
+      )}
+
       <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap", alignItems: "center" }}>
         <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text-muted)" }}>DIRECTION:</span>
         {(["all", "inbound", "outbound"] as const).map((dir) => (
