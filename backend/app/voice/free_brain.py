@@ -44,6 +44,7 @@ _JSON_BLOCK_RE = re.compile(r"\{[\s\S]*\}")
 _THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"\b(\d+(?:\.\d+)?)\b")
 _GROQ_MODELS_CACHE: tuple[float, list[str]] | None = None
+_WORKING_GROQ_MODEL: str | None = None
 _SHARED_HTTP_CLIENT: httpx.AsyncClient | None = None
 _WHISPER_HALLUCINATIONS = {
     "thank you",
@@ -248,16 +249,18 @@ async def _call_groq_llm(
     system_prompt: str,
     history: list[dict[str, str]],
 ) -> tuple[str, str]:
+    global _WORKING_GROQ_MODEL
     url = "https://api.groq.com/openai/v1/chat/completions"
     messages = [{"role": "system", "content": system_prompt}] + history
     candidates = [
         m
         for m in [
-            model,
-            "openai/gpt-oss-20b",
-            "llama-3.3-70b-versatile",
-            "llama-3.1-8b-instant",
+            _WORKING_GROQ_MODEL,
+            model if model not in {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"} else None,
             "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b",
+            model,
         ]
         if m
     ]
@@ -275,9 +278,11 @@ async def _call_groq_llm(
                 "model": cand_model,
                 "messages": messages,
                 "temperature": 0.3,
-                "max_tokens": 600,
+                "max_tokens": 700,
             }
-            if "guard" not in cand_model.lower():
+            # Strict json_object validation on gpt-oss / qwen often throws 400 json_validate_failed on Hindi text;
+            # prompt instructions + _parse_llm_json extract clean JSON reliably without forcing schema mode.
+            if "llama" in cand_model.lower() and "guard" not in cand_model.lower():
                 payload["response_format"] = {"type": "json_object"}
             if "gpt-oss" in cand_model.lower():
                 payload["reasoning_effort"] = "low"
@@ -287,7 +292,9 @@ async def _call_groq_llm(
                 json=payload,
             )
             if resp.status_code == 400 and (
-                "response_format" in resp.text or "reasoning_effort" in resp.text
+                "response_format" in resp.text
+                or "reasoning_effort" in resp.text
+                or "json_validate_failed" in resp.text
             ):
                 payload.pop("response_format", None)
                 payload.pop("reasoning_effort", None)
@@ -315,6 +322,7 @@ async def _call_groq_llm(
             data = resp.json()
             content = str(data["choices"][0]["message"]["content"] or "")
             if content.strip():
+                _WORKING_GROQ_MODEL = cand_model
                 return content, cand_model
         except Exception as exc:
             last_exc = exc
@@ -581,8 +589,30 @@ def _run_builtin_priya_brain(
         )
 
     # 4. Closing / confirmation after items already collected
-    if report["order_items"] and any(
-        k in low for k in ("sahi hai", "confirm", "bas", "nahi aur", "aur kuch nahi", "done", "ok", "haan sahi", "सही है", "बस", "और कुछ नहीं", "धन्यवाद", "thank")
+    if report["order_items"] and (
+        re.sub(r"[.!?\s]+", " ", low).strip() in {"nai", "nahi", "nahin", "no", "nope", "nothing", "नहीं", "जी नहीं", "ना"}
+        or any(
+            k in low
+            for k in (
+                "sahi hai",
+                "confirm",
+                "bas",
+                "nahi aur",
+                "aur kuch nahi",
+                "kuch nahi",
+                "done",
+                "ok",
+                "haan sahi",
+                "सही है",
+                "बस",
+                "और कुछ नहीं",
+                "कुछ नहीं",
+                "धन्यवाद",
+                "thank",
+                "bata to diya",
+                "bata diya",
+            )
+        )
     ):
         items_desc = ", ".join(
             f"{i['product']} के {i['quantity']} {i['unit']}" + (f" ({i['delivery_by']})" if i.get("delivery_by") else "")
@@ -767,14 +797,15 @@ async def generate_free_brain_reply(
     for provider in order:
         try:
             if provider == "groq" and groq_key:
-                raw = await _call_groq_llm(
+                raw, used_model = await _call_groq_llm(
                     api_key=groq_key,
                     model=groq_model,
                     system_prompt=wrapped_system,
                     history=conv,
                 )
                 reply, should_end, patch = _parse_llm_json(raw)
-                return reply, should_end, _merge_report(current_report, patch), f"groq ({groq_model})"
+                if reply:
+                    return reply, should_end, _merge_report(current_report, patch), f"groq ({used_model})"
 
             if provider == "ollama" and ollama_url:
                 if selected != "ollama" and settings.render_external_url and "localhost" in ollama_url:

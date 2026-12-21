@@ -280,6 +280,7 @@ async def test_live_plivo_free_voice_webhooks_e2e(monkeypatch):
                 from app.db.models import CallSession
                 saved_sess = await db.get(CallSession, rec_sid)
                 assert saved_sess is not None
+                assert (saved_sess.gemini_model_used or "").startswith("free:groq")
                 assert saved_sess.report_json is not None
                 assert saved_sess.report_json["order_received"] is True
                 assert saved_sess.report_json["order_items"][0]["product"] == "Milk Rusk 300gm"
