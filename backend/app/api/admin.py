@@ -54,7 +54,12 @@ from app.voice.gemini_live import (
     SUPPORTED_VOICES,
     probe_gemini_connection,
 )
-from app.voice.prompts import DEFAULT_AGENT_NAME, DEFAULT_EDITABLE_MASTER_PROMPT, build_outbound_opening_line
+from app.voice.prompts import (
+    DEFAULT_AGENT_NAME,
+    DEFAULT_DISTRIBUTOR_PRODUCT_LIST,
+    DEFAULT_EDITABLE_MASTER_PROMPT,
+    build_outbound_opening_line,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -109,6 +114,7 @@ class StoreSettingUpdate(BaseModel):
     greeting_text: str | None = None
     system_prompt_extra: str | None = None
     custom_system_prompt: str | None = None
+    custom_catalogue_text: str | None = None
     agent_name: str | None = None
     voice_engine_mode: str | None = None
     free_llm_provider: str | None = None
@@ -354,6 +360,11 @@ def _ser_settings(s: StoreSetting) -> dict[str, Any]:
         "greeting_text": s.greeting_text,
         "system_prompt_extra": s.system_prompt_extra,
         "custom_system_prompt": (getattr(s, "custom_system_prompt", None) or DEFAULT_EDITABLE_MASTER_PROMPT),
+        "custom_catalogue_text": (
+            getattr(s, "custom_catalogue_text", None)
+            if getattr(s, "custom_catalogue_text", None) not in (None, "")
+            else DEFAULT_DISTRIBUTOR_PRODUCT_LIST
+        ),
         "agent_name": (getattr(s, "agent_name", None) or DEFAULT_AGENT_NAME),
         "voice_engine_mode": (getattr(s, "voice_engine_mode", None) or "free_demo"),
         "free_llm_provider": (getattr(s, "free_llm_provider", None) or "auto"),
@@ -1222,6 +1233,7 @@ async def get_store_settings(
         "supported_free_llm_providers": SUPPORTED_FREE_LLM_PROVIDERS,
         "supported_free_tts_voices": SUPPORTED_FREE_TTS_VOICES,
         "default_master_prompt": DEFAULT_EDITABLE_MASTER_PROMPT,
+        "default_catalogue_text": DEFAULT_DISTRIBUTOR_PRODUCT_LIST,
     }
 
 

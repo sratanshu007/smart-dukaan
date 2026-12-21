@@ -65,6 +65,7 @@ class StoreSetting(Base):
     greeting_text: Mapped[str] = mapped_column(Text, default="")
     system_prompt_extra: Mapped[str] = mapped_column(Text, default="")
     custom_system_prompt: Mapped[str] = mapped_column(Text, default="")
+    custom_catalogue_text: Mapped[str] = mapped_column(Text, default="")
     agent_name: Mapped[str] = mapped_column(String(80), default="प्रिया")
     voice_engine_mode: Mapped[str] = mapped_column(String(32), default="free_demo")
     free_llm_provider: Mapped[str] = mapped_column(String(32), default="auto")

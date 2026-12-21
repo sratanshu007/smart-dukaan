@@ -41,6 +41,7 @@ async def test_dynamic_prompt_and_free_demo_call_flow():
                 "store_name": "Bharat Bakery Foods",
                 "agent_name": "प्रिया",
                 "custom_system_prompt": custom_prompt,
+                "custom_catalogue_text": "प्रोडक्ट लिस्ट:\n1. Special Paneer Rusk 300gm – 1 CB = 20 pkt – ₹850\nनियम: Milk Rusk 300gm और 275gm दोनों पूछें।",
                 "voice_engine_mode": "free_demo",
                 "free_llm_provider": "demo_builtin",
             },
@@ -48,7 +49,7 @@ async def test_dynamic_prompt_and_free_demo_call_flow():
         assert patch.status_code == 200
         assert patch.json()["settings"]["store_name"] == "Bharat Bakery Foods"
 
-        # 3. Preview rendered prompt reflects dashboard changes + live catalogue immediately
+        # 3. Preview rendered prompt reflects dashboard changes + live custom_catalogue_text immediately
         prev = await client.get(
             "/api/admin/prompt-preview?distributor_name=Verma%20Traders&distributor_city=Lucknow",
             headers=headers,
@@ -58,7 +59,8 @@ async def test_dynamic_prompt_and_free_demo_call_flow():
         assert "Bharat Bakery Foods" in rendered
         assert "Verma Traders" in rendered
         assert "Lucknow" in rendered
-        assert "Milk Rusk 300gm" in rendered
+        assert "Special Paneer Rusk 300gm" in rendered
+        assert "₹850" in rendered
 
         # 4. Start Free Demo Call (₹0 zero-key mode)
         start = await client.post(
@@ -116,14 +118,16 @@ async def test_dynamic_prompt_and_free_demo_call_flow():
         assert final_report["order_received"] is True
         assert end.json()["saved_enquiry_code"] is not None
 
-        # Restore default SDZ Foods name & default prompt after test
+        # Restore default SDZ Foods name, prompt & catalogue after test
         default_prompt = prev.json()["default_template"]
+        from app.voice.prompts import DEFAULT_DISTRIBUTOR_PRODUCT_LIST
         await client.patch(
             "/api/admin/settings",
             headers=headers,
             json={
                 "store_name": "SDZ Foods Products",
                 "custom_system_prompt": default_prompt,
+                "custom_catalogue_text": DEFAULT_DISTRIBUTOR_PRODUCT_LIST,
                 "free_llm_provider": "auto",
             },
         )

@@ -11,7 +11,11 @@ from app.core.config import (
 )
 from app.core.security import hash_password
 from app.db.models import AdminUser, CustomerEnquiry, Product, StoreSetting
-from app.voice.prompts import DEFAULT_AGENT_NAME, DEFAULT_EDITABLE_MASTER_PROMPT
+from app.voice.prompts import (
+    DEFAULT_AGENT_NAME,
+    DEFAULT_DISTRIBUTOR_PRODUCT_LIST,
+    DEFAULT_EDITABLE_MASTER_PROMPT,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -349,6 +353,7 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
                 greeting_text=EXACT_AI_GREETING,
                 system_prompt_extra="",
                 custom_system_prompt=DEFAULT_EDITABLE_MASTER_PROMPT,
+                custom_catalogue_text=DEFAULT_DISTRIBUTOR_PRODUCT_LIST,
                 agent_name=DEFAULT_AGENT_NAME,
                 voice_engine_mode="free_demo",
                 free_llm_provider="auto",
@@ -380,6 +385,8 @@ async def ensure_seed_data(db: AsyncSession) -> dict[str, int]:
             existing_store.greeting_text = EXACT_AI_GREETING
         if not (getattr(existing_store, "custom_system_prompt", None) or "").strip():
             existing_store.custom_system_prompt = DEFAULT_EDITABLE_MASTER_PROMPT
+        if not (getattr(existing_store, "custom_catalogue_text", None) or "").strip():
+            existing_store.custom_catalogue_text = DEFAULT_DISTRIBUTOR_PRODUCT_LIST
         if not (getattr(existing_store, "agent_name", None) or "").strip():
             existing_store.agent_name = DEFAULT_AGENT_NAME
         existing_store.address = resolve_store_address(

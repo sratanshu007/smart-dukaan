@@ -207,6 +207,7 @@ export interface StoreSettings {
   greeting_text: string;
   system_prompt_extra: string;
   custom_system_prompt?: string;
+  custom_catalogue_text?: string;
   agent_name?: string;
   voice_engine_mode?: string;
   free_llm_provider?: string;

@@ -206,8 +206,23 @@ def is_milk_rusk_ambiguous(query: str | None) -> bool:
     return "milk" in norm and "300gm" not in norm and "275gm" not in norm and "300" not in norm and "275" not in norm
 
 
-async def build_prompt_product_list_text(db: AsyncSession) -> str:
-    """Format the live CB/Carton product list with rates & packing for {{product_list}}."""
+async def build_prompt_product_list_text(
+    db: AsyncSession, store: StoreSetting | None = None
+) -> str:
+    """
+    Return the live dashboard custom_catalogue_text if set (so prompt-style catalogue edits
+    take effect immediately on every call), otherwise format the structured products table.
+    """
+    if store is None:
+        store = await db.get(StoreSetting, 1)
+    custom_cat = (
+        store.custom_catalogue_text.strip()
+        if store and getattr(store, "custom_catalogue_text", None) and store.custom_catalogue_text.strip()
+        else ""
+    )
+    if custom_cat:
+        return custom_cat
+
     res = await db.execute(
         select(Product)
         .where(Product.is_active.is_(True))
@@ -221,6 +236,20 @@ async def build_prompt_product_list_text(db: AsyncSession) -> str:
         rate = format_inr(p.final_price_inr)
         lines.append(f"{idx}. {p.name} – {p.model} – {rate}")
     return "\n".join(lines)
+
+
+def extract_catalogue_item_names(catalogue_text: str) -> list[str]:
+    """Extract clean item names from a prompt-style numbered/bulleted catalogue for ASR hints."""
+    names: list[str] = []
+    for raw_line in (catalogue_text or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith(("प्रोडक्ट", "नियम", "Rule", "Note", "#")):
+            continue
+        cleaned = re.sub(r"^\d+[\.\)]\s*|^[-*•]\s*", "", line)
+        part = re.split(r"\s*[–—-]\s*|\s*₹", cleaned, maxsplit=1)[0].strip()
+        if 2 <= len(part) <= 60:
+            names.append(part)
+    return names[:15]
 
 
 def _score_product(

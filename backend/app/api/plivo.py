@@ -25,7 +25,10 @@ from app.db.models import (
     StoreSetting,
     WebhookEvent,
 )
-from app.services.catalogue import build_prompt_product_list_text
+from app.services.catalogue import (
+    build_prompt_product_list_text,
+    extract_catalogue_item_names,
+)
 from app.services.notifications import (
     enqueue_and_dispatch_owner_notifications,
     normalize_indian_phone,
@@ -994,10 +997,17 @@ async def plivo_free_record_webhook(request: Request, db: AsyncSession = Depends
     rec_dur = int(float(params.get("RecordingDuration") or params.get("RecordingDurationMs") or 1000))
     if record_url and groq_key and rec_dur >= 1:
         try:
-            active_prods = list(
-                (await db.execute(select(Product.name).where(Product.is_active.is_(True)).limit(15))).scalars().all()
+            custom_cat = (
+                store.custom_catalogue_text.strip()
+                if store and getattr(store, "custom_catalogue_text", None) and store.custom_catalogue_text.strip()
+                else ""
             )
-            whisper_hint = "Namaste, mujhe " + ", ".join(active_prods[:8]) + " CB carton order chahiye."
+            cat_names = extract_catalogue_item_names(custom_cat) if custom_cat else []
+            if not cat_names:
+                cat_names = list(
+                    (await db.execute(select(Product.name).where(Product.is_active.is_(True)).limit(15))).scalars().all()
+                )
+            whisper_hint = "Namaste, mujhe " + ", ".join(cat_names[:10]) + " CB carton order chahiye."
             client = get_shared_http_client()
             rec_resp = await client.get(record_url)
             rec_resp.raise_for_status()

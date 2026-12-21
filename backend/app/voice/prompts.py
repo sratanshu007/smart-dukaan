@@ -81,6 +81,7 @@ DEFAULT_OPENING_TEMPLATE = (
 )
 
 DEFAULT_DISTRIBUTOR_PRODUCT_LIST = (
+    "प्रोडक्ट लिस्ट (यूनिट: CB/कार्टन, रेट ₹ प्रति CB, टैक्स सहित, 10-10-2026 से लागू):\n"
     "1. Milk Rusk 300gm – 1 CB = 20 pkt – ₹775\n"
     "2. Milk Rusk 275gm – 1 CB = 20 pkt – ₹695\n"
     "3. Mawa Rusk 350gm – 1 CB = 20 pkt – ₹1033\n"
@@ -91,7 +92,8 @@ DEFAULT_DISTRIBUTOR_PRODUCT_LIST = (
     "8. Suji Rusk 350gm – 1 CB = 20 pkt – ₹920\n"
     "9. Biscuits & Nan Khatai 250gm – 1 CB = 20 pkt – ₹680\n"
     "10. Dry Fruits Biscuits 250gm – 1 CB = 20 pkt – ₹980\n"
-    "11. Jeera (Khari) 180gm – 1 CB = 24 pkt – ₹692"
+    "11. Jeera (Khari) 180gm – 1 CB = 24 pkt – ₹692\n\n"
+    "नियम: Milk Rusk दो साइज़ में आता है (300gm और 275gm), इसलिए डिस्ट्रीब्यूटर से हमेशा साइज़ पूछें। ऑर्डर CB/कार्टन में लें।"
 )
 
 

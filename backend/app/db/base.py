@@ -58,6 +58,7 @@ _SCHEMA_COLUMN_MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("payment_options", "TEXT NOT NULL DEFAULT ''"),
         ("business_info", "TEXT NOT NULL DEFAULT ''"),
         ("custom_system_prompt", "TEXT NOT NULL DEFAULT ''"),
+        ("custom_catalogue_text", "TEXT NOT NULL DEFAULT ''"),
         ("agent_name", "VARCHAR(80) NOT NULL DEFAULT 'प्रिया'"),
         ("voice_engine_mode", "VARCHAR(32) NOT NULL DEFAULT 'free_demo'"),
         ("free_llm_provider", "VARCHAR(32) NOT NULL DEFAULT 'auto'"),

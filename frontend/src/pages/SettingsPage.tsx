@@ -30,7 +30,9 @@ export const SettingsPage: React.FC = () => {
   const [freeProviders, setFreeProviders] = useState<Array<{ id: string; label: string }>>([]);
   const [freeTtsVoices, setFreeTtsVoices] = useState<Array<{ name: string; label: string }>>([]);
   const [defaultPrompt, setDefaultPrompt] = useState<string>("");
+  const [defaultCatalogue, setDefaultCatalogue] = useState<string>("");
   const [previewText, setPreviewText] = useState<string | null>(null);
+  const [showTableCatalogue, setShowTableCatalogue] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [saving, setSaving] = useState(false);
@@ -56,6 +58,7 @@ export const SettingsPage: React.FC = () => {
       supported_free_llm_providers?: Array<{ id: string; label: string }>;
       supported_free_tts_voices?: Array<{ name: string; label: string }>;
       default_master_prompt?: string;
+      default_catalogue_text?: string;
     }>("/api/admin/settings")
       .then((res) => {
         setSettings(res.settings);
@@ -64,6 +67,7 @@ export const SettingsPage: React.FC = () => {
         setFreeProviders(res.supported_free_llm_providers || []);
         setFreeTtsVoices(res.supported_free_tts_voices || []);
         setDefaultPrompt(res.default_master_prompt || "");
+        setDefaultCatalogue(res.default_catalogue_text || "");
       })
       .catch(() => {});
 
@@ -215,7 +219,7 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Step 1: Company Name & Agent Name */}
+      {/* Step 1: Company Name, Agent Name & Inbound Greeting */}
       <div className="card card-pad" style={{ display: "grid", gap: 12 }}>
         <div style={{ fontWeight: 700, fontSize: 15, color: "#0f766e" }}>
           1. Company &amp; AI Name
@@ -239,6 +243,17 @@ export const SettingsPage: React.FC = () => {
               placeholder="e.g. प्रिया"
             />
           </div>
+        </div>
+        <div>
+          <label style={{ fontSize: 12.5, fontWeight: 600 }}>
+            Incoming Call Opening Line (supports <code>[COMPANY NAME]</code>)
+          </label>
+          <input
+            className="input"
+            value={settings.greeting_text}
+            onChange={(e) => setSettings({ ...settings, greeting_text: e.target.value })}
+            placeholder="Namaste! [COMPANY NAME] mein aapka swagat hai..."
+          />
         </div>
       </div>
 
@@ -283,132 +298,166 @@ export const SettingsPage: React.FC = () => {
         />
       </div>
 
-      {/* Step 3: Simple Inline Catalogue */}
-      <div className="card card-pad" style={{ display: "grid", gap: 14 }}>
-        <div>
-          <div style={{ fontWeight: 700, fontSize: 15, color: "#0f766e" }}>
-            3. Items Catalogue ({products.length} items)
-          </div>
-          <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>
-            Jo bhi item yahan add/edit karoge, wo automatic <code>{"{{product_list}}"}</code> mein call ke waqt AI ko mil jayega.
-          </div>
-        </div>
-
-        {/* Add New Item Row */}
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end", background: "#f8fafc", padding: 12, borderRadius: 10, border: "1px solid var(--border)" }}>
-          <div style={{ flex: "2 1 200px" }}>
-            <label style={{ fontSize: 12, fontWeight: 600 }}>Item Name</label>
-            <input
-              className="input"
-              placeholder="e.g. Milk Rusk 300gm"
-              value={newItemName}
-              onChange={(e) => setNewItemName(e.target.value)}
-            />
-          </div>
-          <div style={{ flex: "1 1 150px" }}>
-            <label style={{ fontSize: 12, fontWeight: 600 }}>Pack / Unit</label>
-            <input
-              className="input"
-              placeholder="e.g. 1 CB = 20 pkt"
-              value={newItemPack}
-              onChange={(e) => setNewItemPack(e.target.value)}
-            />
-          </div>
-          <div style={{ flex: "0 1 120px" }}>
-            <label style={{ fontSize: 12, fontWeight: 600 }}>Rate (₹)</label>
-            <input
-              className="input"
-              type="number"
-              min="0"
-              placeholder="775"
-              value={newItemPrice}
-              onChange={(e) => setNewItemPrice(e.target.value)}
-            />
+      {/* Step 3: Prompt-Style Catalogue & Rules */}
+      <div className="card card-pad" style={{ display: "grid", gap: 12, border: "1px solid #99f6e4", background: "#f0fdfa" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 15, color: "#0f766e" }}>
+              3. Product Catalogue &amp; Rules (Prompt ki tarah seedha yahan likhein/paste karein)
+            </div>
+            <div style={{ fontSize: 12.5, color: "#115e59", marginTop: 2 }}>
+              Jo bhi list, rate, packing ya niyam yahan likhoge, wo turant <code>{"{{product_list}}"}</code> mein call par AI batayegi aur usi hisaab se order legi.
+            </div>
           </div>
           <button
             type="button"
-            className="btn btn-primary"
-            disabled={addingItem}
-            onClick={() => handleAddProduct().catch(() => {})}
+            className="btn btn-sm"
+            onClick={() => setSettings({ ...settings, custom_catalogue_text: defaultCatalogue })}
           >
-            <Plus size={15} /> {addingItem ? "Adding..." : "Add Item"}
+            <RotateCcw size={13} /> Reset Default Catalogue
           </button>
         </div>
 
-        {/* Inline Editable Table */}
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Item Name</th>
-                <th>Pack / Unit</th>
-                <th style={{ width: 130 }}>Rate (₹)</th>
-                <th style={{ width: 60 }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.length === 0 ? (
-                <tr>
-                  <td colSpan={4} style={{ textAlign: "center", padding: 20, color: "var(--text-muted)" }}>
-                    No items yet — upar se apna pehla item add karein.
-                  </td>
-                </tr>
-              ) : (
-                products.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      <input
-                        className="input"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        defaultValue={p.name}
-                        onBlur={(e) => {
-                          const v = e.target.value.trim();
-                          if (v && v !== p.name) handleUpdateProduct(p, { name: v });
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        className="input"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        defaultValue={p.model}
-                        onBlur={(e) => {
-                          const v = e.target.value.trim();
-                          if (v && v !== p.model) handleUpdateProduct(p, { model: v });
-                        }}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        className="input"
-                        type="number"
-                        min="0"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        defaultValue={p.selling_price_inr}
-                        onBlur={(e) => {
-                          const v = Number(e.target.value);
-                          if (!Number.isNaN(v) && v >= 0 && v !== p.selling_price_inr) {
-                            handleUpdateProduct(p, { price_inr: v });
-                          }
-                        }}
-                      />
-                    </td>
-                    <td style={{ textAlign: "right" }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        title="Delete item"
-                        onClick={() => handleDeleteProduct(p.id, p.name)}
-                      >
-                        <Trash2 size={13} color="#b91c1c" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+        <textarea
+          className="textarea"
+          rows={14}
+          style={{ fontFamily: "monospace", fontSize: 12.5, lineHeight: 1.55, background: "#ffffff" }}
+          placeholder={`प्रोडक्ट लिस्ट (यूनिट: CB/कार्टन, रेट ₹ प्रति CB, टैक्स सहित):\n1. Milk Rusk 300gm – 1 CB = 20 pkt – ₹775\n2. ...\n\nनियम: ...`}
+          value={settings.custom_catalogue_text ?? defaultCatalogue}
+          onChange={(e) => setSettings({ ...settings, custom_catalogue_text: e.target.value })}
+        />
+
+        <div style={{ borderTop: "1px solid #ccfbf1", paddingTop: 8 }}>
+          <button
+            type="button"
+            onClick={() => setShowTableCatalogue((s) => !s)}
+            style={{
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: "#0f766e",
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              padding: 0,
+            }}
+          >
+            {showTableCatalogue ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            Optional: Structured Product Table ({products.length} DB SKUs)
+          </button>
         </div>
+
+        {showTableCatalogue && (
+          <div style={{ display: "grid", gap: 12, background: "#ffffff", padding: 12, borderRadius: 10, border: "1px solid var(--border)" }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
+              <div style={{ flex: "2 1 200px" }}>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Item Name</label>
+                <input
+                  className="input"
+                  placeholder="e.g. Milk Rusk 300gm"
+                  value={newItemName}
+                  onChange={(e) => setNewItemName(e.target.value)}
+                />
+              </div>
+              <div style={{ flex: "1 1 150px" }}>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Pack / Unit</label>
+                <input
+                  className="input"
+                  placeholder="e.g. 1 CB = 20 pkt"
+                  value={newItemPack}
+                  onChange={(e) => setNewItemPack(e.target.value)}
+                />
+              </div>
+              <div style={{ flex: "0 1 120px" }}>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Rate (₹)</label>
+                <input
+                  className="input"
+                  type="number"
+                  min="0"
+                  placeholder="775"
+                  value={newItemPrice}
+                  onChange={(e) => setNewItemPrice(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={addingItem}
+                onClick={() => handleAddProduct().catch(() => {})}
+              >
+                <Plus size={15} /> {addingItem ? "Adding..." : "Add Item"}
+              </button>
+            </div>
+
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Item Name</th>
+                    <th>Pack / Unit</th>
+                    <th style={{ width: 130 }}>Rate (₹)</th>
+                    <th style={{ width: 60 }}></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {products.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <input
+                          className="input"
+                          style={{ padding: "6px 8px", fontSize: 13 }}
+                          defaultValue={p.name}
+                          onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            if (v && v !== p.name) handleUpdateProduct(p, { name: v });
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          className="input"
+                          style={{ padding: "6px 8px", fontSize: 13 }}
+                          defaultValue={p.model}
+                          onBlur={(e) => {
+                            const v = e.target.value.trim();
+                            if (v && v !== p.model) handleUpdateProduct(p, { model: v });
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          className="input"
+                          type="number"
+                          min="0"
+                          style={{ padding: "6px 8px", fontSize: 13 }}
+                          defaultValue={p.selling_price_inr}
+                          onBlur={(e) => {
+                            const v = Number(e.target.value);
+                            if (!Number.isNaN(v) && v >= 0 && v !== p.selling_price_inr) {
+                              handleUpdateProduct(p, { price_inr: v });
+                            }
+                          }}
+                        />
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          title="Delete item"
+                          onClick={() => handleDeleteProduct(p.id, p.name)}
+                        >
+                          <Trash2 size={13} color="#b91c1c" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Collapsible Advanced Settings */}
