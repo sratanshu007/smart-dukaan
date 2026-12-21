@@ -123,7 +123,7 @@ export const App: React.FC = () => {
     { key: "calls", label: "Calls & JSON Reports", icon: <PhoneCall size={17} /> },
     { key: "enquiries", label: "CB Orders & Complaints", icon: <Bell size={17} /> },
     { key: "products", label: "CB Rate List", icon: <Package size={17} /> },
-    { key: "settings", label: "Prompt & Free Settings", icon: <Settings size={17} /> },
+    { key: "settings", label: "Prompt & Catalogue", icon: <Settings size={17} /> },
     { key: "diagnostics", label: "Telephony & Audio", icon: <Radio size={17} /> },
   ];
 
