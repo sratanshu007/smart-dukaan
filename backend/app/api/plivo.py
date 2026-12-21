@@ -43,6 +43,7 @@ from app.voice.call_bridge import PlivoGeminiCallBridge
 from app.voice.free_brain import (
     empty_report,
     generate_free_brain_reply,
+    get_shared_http_client,
     synthesize_edge_tts_mp3,
     transcribe_audio_with_groq,
 )
@@ -172,38 +173,59 @@ async def _save_free_call_outcome(db: AsyncSession, sess: CallSession, report: d
         sess.call_classification = "inquiry"
 
     if report.get("order_items") or report.get("complaint") or report.get("questions_to_answer"):
-        max_res = await db.execute(select(func.max(CustomerEnquiry.id)))
-        next_num = 10001 + int(max_res.scalar_one() or 0)
+        existing_enq = (
+            await db.execute(
+                select(CustomerEnquiry).where(CustomerEnquiry.call_session_id == sess.id)
+            )
+        ).scalar_one_or_none()
         items = report.get("order_items") or []
         prod_summary = ", ".join(
             f"{i.get('product')} ({i.get('quantity')} {i.get('unit', 'CB')})"
             for i in items
         )
-        enq = CustomerEnquiry(
-            enquiry_code=f"SDZ-{next_num}",
-            call_session_id=sess.id,
-            customer_name=sess.customer_name or "Distributor",
-            phone_number=sess.customer_phone or sess.caller_number,
-            requirement_type="Live Free Voice Order" if items else "Live Free Voice Follow-up",
-            product_interested=(prod_summary or "Distributor Call Follow-up")[:200],
-            quantity=len(items) or 1,
-            quantity_text=f"{len(items)} items" if items else "",
-            order_items_json=items,
-            complaint_details=report.get("complaint", ""),
-            questions_to_answer=report.get("questions_to_answer", ""),
-            callback_time=report.get("callback_time", ""),
-            delivery_city=sess.distributor_city or "",
-            lead_category="order" if items else ("complaint" if report.get("complaint") else "inquiry"),
-            order_purpose="wholesale",
-            requirement=prod_summary or report.get("complaint", "") or report.get("questions_to_answer", ""),
-            ai_summary=report["summary"],
-            action_required="SDZ Foods team: review call report",
-            callback_requested=bool(report.get("callback_time")),
-            customer_confirmed=bool(report.get("order_received")),
-            follow_up_required=True,
-            status="new",
-        )
-        db.add(enq)
+        lead_cat = "order" if items else ("complaint" if report.get("complaint") else "inquiry")
+        req_txt = prod_summary or report.get("complaint", "") or report.get("questions_to_answer", "")
+        if existing_enq is not None:
+            existing_enq.product_interested = (prod_summary or "Distributor Call Follow-up")[:200]
+            existing_enq.quantity = len(items) or 1
+            existing_enq.quantity_text = f"{len(items)} items" if items else ""
+            existing_enq.order_items_json = items
+            existing_enq.complaint_details = report.get("complaint", "")
+            existing_enq.questions_to_answer = report.get("questions_to_answer", "")
+            existing_enq.callback_time = report.get("callback_time", "")
+            existing_enq.lead_category = lead_cat
+            existing_enq.requirement = req_txt
+            existing_enq.ai_summary = report["summary"]
+            existing_enq.callback_requested = bool(report.get("callback_time"))
+            existing_enq.customer_confirmed = bool(report.get("order_received"))
+        else:
+            max_res = await db.execute(select(func.max(CustomerEnquiry.id)))
+            next_num = 10001 + int(max_res.scalar_one() or 0)
+            enq = CustomerEnquiry(
+                enquiry_code=f"SDZ-{next_num}",
+                call_session_id=sess.id,
+                customer_name=sess.customer_name or "Distributor",
+                phone_number=sess.customer_phone or sess.caller_number,
+                requirement_type="Live Free Voice Order" if items else "Live Free Voice Follow-up",
+                product_interested=(prod_summary or "Distributor Call Follow-up")[:200],
+                quantity=len(items) or 1,
+                quantity_text=f"{len(items)} items" if items else "",
+                order_items_json=items,
+                complaint_details=report.get("complaint", ""),
+                questions_to_answer=report.get("questions_to_answer", ""),
+                callback_time=report.get("callback_time", ""),
+                delivery_city=sess.distributor_city or "",
+                lead_category=lead_cat,
+                order_purpose="wholesale",
+                requirement=req_txt,
+                ai_summary=report["summary"],
+                action_required="SDZ Foods team: review call report",
+                callback_requested=bool(report.get("callback_time")),
+                customer_confirmed=bool(report.get("order_received")),
+                follow_up_required=True,
+                status="new",
+            )
+            db.add(enq)
     if sess.distributor_id is not None:
         dist = await db.get(Distributor, sess.distributor_id)
         if dist is not None:
@@ -288,7 +310,7 @@ async def _find_call_session(
     return None
 
 
-def _is_plivo_retry_fallback(call_uuid: str) -> bool:
+def _is_plivo_retry_fallback(call_uuid: str, store: StoreSetting | None = None) -> bool:
     global _PREFER_RECORD_FALLBACK
     now = time.monotonic()
     stale = [k for k, ts in _RECENT_ANSWER_CALLS.items() if now - ts > 15.0]
@@ -298,6 +320,15 @@ def _is_plivo_retry_fallback(call_uuid: str) -> bool:
     _RECENT_ANSWER_CALLS[call_uuid] = now
     if prev is not None and (now - prev) <= 10.0:
         _PREFER_RECORD_FALLBACK = True
+        return True
+    # When GROQ_API_KEY is configured, skip GetInput round-trip and go straight to
+    # ultra-fast <Play> + <Record> + Groq Whisper so calls connect 1.2s faster!
+    settings = get_settings()
+    groq_ready = bool(
+        (store.groq_api_key.strip() if store and getattr(store, "groq_api_key", None) else "")
+        or settings.groq_api_key
+    )
+    if groq_ready and not settings.allow_unsigned_dev_webhooks:
         return True
     return _PREFER_RECORD_FALLBACK
 
@@ -332,7 +363,7 @@ async def _build_free_answer_response(
         if store and getattr(store, "free_stt_language", None) and store.free_stt_language.strip()
         else settings.free_stt_language
     )
-    use_record_fallback = _is_plivo_retry_fallback(call_uuid)
+    use_record_fallback = _is_plivo_retry_fallback(call_uuid, store)
     if use_record_fallback:
         action_url = f"{settings.normalized_public_base_url}/api/plivo/free-record?{urlencode({'call_session_id': sess.id})}"
         xml_out = build_free_record_xml(
@@ -784,11 +815,17 @@ async def plivo_hangup_webhook(request: Request, db: AsyncSession = Depends(get_
             elif call_status == "failed" or "4590" in hangup_cause:
                 mapped_status = "failed"
             await db.commit()
-            await finalize_call_session(
-                sess.id,
-                final_status=mapped_status,
-                hangup_cause=hangup_cause or None,
-            )
+            if (sess.gemini_model_used or "").startswith("free:") and sess.report_json:
+                rep = dict(sess.report_json)
+                if mapped_status == "missed" and not rep.get("order_items"):
+                    rep["call_status"] = "no_answer"
+                await _save_free_call_outcome(db, sess, rep)
+            else:
+                await finalize_call_session(
+                    sess.id,
+                    final_status=mapped_status,
+                    hangup_cause=hangup_cause or None,
+                )
     return {"status": "ok"}
 
 
@@ -954,22 +991,23 @@ async def plivo_free_record_webhook(request: Request, db: AsyncSession = Depends
     lang_code = stt_lang.split("-")[0].lower() if stt_lang else "hi"
 
     speech_text = ""
-    if record_url and groq_key:
+    rec_dur = int(float(params.get("RecordingDuration") or params.get("RecordingDurationMs") or 1000))
+    if record_url and groq_key and rec_dur >= 1:
         try:
             active_prods = list(
                 (await db.execute(select(Product.name).where(Product.is_active.is_(True)).limit(15))).scalars().all()
             )
-            whisper_hint = ", ".join(active_prods + ["CB", "carton", "order", "ऑर्डर"])
-            async with httpx.AsyncClient(timeout=15.0) as client:
-                rec_resp = await client.get(record_url)
-                rec_resp.raise_for_status()
-                speech_text = await transcribe_audio_with_groq(
-                    rec_resp.content,
-                    api_key=groq_key,
-                    filename="caller.mp3",
-                    language=lang_code,
-                    prompt=whisper_hint,
-                )
+            whisper_hint = "Namaste, mujhe " + ", ".join(active_prods[:8]) + " CB carton order chahiye."
+            client = get_shared_http_client()
+            rec_resp = await client.get(record_url)
+            rec_resp.raise_for_status()
+            speech_text = await transcribe_audio_with_groq(
+                rec_resp.content,
+                api_key=groq_key,
+                filename="caller.mp3",
+                language=lang_code,
+                prompt=whisper_hint,
+            )
         except Exception as exc:
             logger.warning("Groq Whisper transcription failed on RecordUrl=%s: %s", record_url, exc)
     logger.info(

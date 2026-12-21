@@ -434,3 +434,63 @@ async def end_free_demo_call(
         "saved_enquiry_code": saved_enquiry_code,
         "report_json": report,
     }
+
+
+@router.post("/test-voice-pipeline")
+async def test_live_voice_pipeline(
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Run an end-to-end latency & readiness check of Brain (Groq) + TTS (edge-tts) + Prompt."""
+    store = await db.get(StoreSetting, 1)
+    settings = get_settings()
+    company_name = resolve_store_name(store.store_name if store else None, settings.store_name)
+    products = list(
+        (await db.execute(select(Product).where(Product.is_active.is_(True)))).scalars().all()
+    )
+    product_list_text = await build_prompt_product_list_text(db)
+    system_instruction = build_smart_dukaan_system_instruction(
+        store,
+        caller_number="+919999999999",
+        direction="outbound",
+        customer_name="Sharma Traders",
+        outbound_purpose="morning_order_call",
+        distributor_city="Kanpur",
+        product_list_text=product_list_text,
+    )
+    t0 = time.monotonic()
+    reply_text, should_end, report, provider_used = await generate_free_brain_reply(
+        store=store,
+        products=products,
+        system_instruction=system_instruction,
+        history=[],
+        user_text="Milk Rusk 300gm ke 5 CB kal subah ke liye likh lo",
+        current_report=empty_report(distributor_name="Sharma Traders", distributor_city="Kanpur"),
+        company_name=company_name,
+        distributor_name="Sharma Traders",
+    )
+    llm_ms = int((time.monotonic() - t0) * 1000)
+
+    t1 = time.monotonic()
+    voice = (
+        (store.free_tts_voice.strip() if store and getattr(store, "free_tts_voice", None) else "")
+        or settings.free_tts_voice
+        or "hi-IN-SwaraNeural"
+    )
+    mp3_bytes, tts_err = await synthesize_edge_tts_mp3(reply_text, voice=voice)
+    tts_ms = int((time.monotonic() - t1) * 1000)
+
+    return {
+        "ok": True,
+        "company_name": company_name,
+        "provider_used": provider_used,
+        "llm_latency_ms": llm_ms,
+        "reply_text": reply_text,
+        "should_end_call": should_end,
+        "extracted_order_items": report.get("order_items", []),
+        "tts_voice": voice,
+        "tts_ok": bool(mp3_bytes),
+        "tts_bytes": len(mp3_bytes) if mp3_bytes else 0,
+        "tts_latency_ms": tts_ms,
+        "tts_error": tts_err,
+    }
