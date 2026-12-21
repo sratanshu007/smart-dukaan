@@ -1,14 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Edit3, PhoneCall, PhoneOutgoing, Plus, Sparkles, Trash2, Users, X } from "lucide-react";
+import { Edit3, PhoneCall, PhoneOutgoing, Plus, Trash2, Users, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { Distributor, SystemStatus } from "../types";
-import type { DemoCallDraft } from "./DemoCallPage";
 import { statusBadge } from "./OverviewPage";
 
 interface Props {
   status?: SystemStatus | null;
   onOpenCallTab: () => void;
-  onOpenFreeDemo?: (draft: DemoCallDraft) => void;
 }
 
 const EMPTY_DIST = {
@@ -20,7 +18,7 @@ const EMPTY_DIST = {
   notes: "",
 };
 
-export const DistributorsPage: React.FC<Props> = ({ status, onOpenCallTab, onOpenFreeDemo }) => {
+export const DistributorsPage: React.FC<Props> = ({ status, onOpenCallTab }) => {
   const [distributors, setDistributors] = useState<Distributor[]>([]);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -261,29 +259,14 @@ export const DistributorsPage: React.FC<Props> = ({ status, onOpenCallTab, onOpe
                       )}
                     </td>
                     <td>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        {onOpenFreeDemo && (
-                          <button
-                            className="btn btn-sm btn-primary"
-                            onClick={() =>
-                              onOpenFreeDemo({
-                                distributor_id: d.id,
-                                distributor_name: d.name,
-                                distributor_city: [d.city, d.area].filter(Boolean).join(", "),
-                                phone_number: d.phone_number,
-                              })
-                            }
-                          >
-                            <Sparkles size={13} /> Free Demo
-                          </button>
-                        )}
+                      <div style={{ display: "flex", gap: 6 }}>
                         <button
-                          className="btn btn-sm"
+                          className="btn btn-sm btn-primary"
                           disabled={callingSingleId === d.id}
                           onClick={() => callSingle(d).catch(() => {})}
                         >
                           <PhoneOutgoing size={13} />{" "}
-                          {callingSingleId === d.id ? "Dialing..." : "Call (Plivo)"}
+                          {callingSingleId === d.id ? "Dialing..." : "Call (Priya)"}
                         </button>
                         <button className="btn btn-sm" onClick={() => openEdit(d)}>
                           <Edit3 size={13} />

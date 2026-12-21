@@ -102,16 +102,26 @@ async def _build_free_tts_url(text: str, store: StoreSetting | None) -> str | No
         _FREE_TTS_CACHE.pop(k, None)
     token = uuid4().hex
     _FREE_TTS_CACHE[token] = (now, mp3_bytes)
-    return f"{public_base}/api/plivo/tts/{token}.mp3"
+    url = f"{public_base}/api/plivo/tts/{token}.mp3"
+    logger.info("Generated Edge-TTS MP3 voice=%s bytes=%d url=%s", voice, len(mp3_bytes), url)
+    return url
 
 
-@router.get("/tts/{token}.mp3")
-async def serve_free_tts_mp3(token: str) -> Response:
+@router.api_route("/tts/{token}.mp3", methods=["GET", "HEAD"])
+async def serve_free_tts_mp3(token: str, request: Request) -> Response:
     entry = _FREE_TTS_CACHE.get(token)
     if entry is None:
         raise HTTPException(status_code=404, detail="TTS audio expired or not found")
     _, audio_bytes = entry
-    return Response(content=audio_bytes, media_type="audio/mpeg")
+    headers = {
+        "Content-Length": str(len(audio_bytes)),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-store",
+    }
+    if request.method.upper() == "HEAD":
+        return Response(status_code=200, media_type="audio/mpeg", headers=headers)
+    logger.info("Serving Edge-TTS MP3 to Plivo token=%s bytes=%d", token, len(audio_bytes))
+    return Response(content=audio_bytes, media_type="audio/mpeg", headers=headers)
 
 
 async def _save_free_call_outcome(db: AsyncSession, sess: CallSession, report: dict[str, Any]) -> None:
@@ -724,9 +734,15 @@ async def plivo_free_input_webhook(request: Request, db: AsyncSession = Depends(
     speech_text = (
         params.get("Speech")
         or params.get("SpeechResult")
+        or params.get("speech")
         or params.get("Digits")
         or ""
     ).strip()
+    logger.info(
+        "Plivo /free-input hit call_session_id=%s speech=%r",
+        sess.id,
+        speech_text[:120],
+    )
 
     action_url = f"{settings.normalized_public_base_url}/api/plivo/free-input?{urlencode({'call_session_id': sess.id})}"
     if not speech_text:
