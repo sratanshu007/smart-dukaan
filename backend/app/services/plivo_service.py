@@ -117,13 +117,17 @@ def build_free_get_input_xml(
     stt_language: str = "hi-IN",
     fallback_timeout_text: str = "Dhanyavaad, aapka din shubh ho.",
     execution_timeout: int = 18,
-    speech_end_timeout: int = 1,
+    speech_end_timeout: int = 2,
 ) -> str:
     """
     Build Plivo XML that FIRST plays Priya's natural Edge-TTS MP3 (or <Speak> fallback)
     at the top level of <Response> so audio is guaranteed to play reliably even if ASR
     has issues, and THEN opens <GetInput inputType="speech"> to listen for the reply.
+    Plivo requires speechEndTimeout in 2..10 (NOT 1!) and executionTimeout in 5..60.
     """
+    safe_speech_end = max(2, min(int(speech_end_timeout), 10))
+    safe_exec_timeout = max(5, min(int(execution_timeout), 60))
+
     response = plivo.xml.ResponseElement()
     if mp3_url:
         response.add(plivo.xml.PlayElement(mp3_url))
@@ -135,8 +139,8 @@ def build_free_get_input_xml(
         method="POST",
         input_type="speech",
         language=stt_language or "hi-IN",
-        speech_end_timeout=int(speech_end_timeout),
-        execution_timeout=int(execution_timeout),
+        speech_end_timeout=safe_speech_end,
+        execution_timeout=safe_exec_timeout,
         redirect=True,
     )
     get_input.add(plivo.xml.WaitElement(length=1))
