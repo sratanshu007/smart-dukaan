@@ -41,9 +41,23 @@ SUPPORTED_FREE_TTS_VOICES = [
 ]
 
 _JSON_BLOCK_RE = re.compile(r"\{[\s\S]*\}")
+_THINK_BLOCK_RE = re.compile(r"<think>[\s\S]*?</think>", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"\b(\d+(?:\.\d+)?)\b")
 _GROQ_MODELS_CACHE: tuple[float, list[str]] | None = None
 _SHARED_HTTP_CLIENT: httpx.AsyncClient | None = None
+_WHISPER_HALLUCINATIONS = {
+    "thank you",
+    "thanks for watching",
+    "thank you for watching",
+    "subscribe",
+    "subtitles by",
+    "mbc",
+    "you",
+    "धन्यवाद",
+    "शुक्रिया",
+    "सदस्यता लें",
+    "सब्सक्राइब करें",
+}
 
 
 def get_shared_http_client() -> httpx.AsyncClient:
@@ -824,7 +838,16 @@ async def synthesize_edge_tts_mp3(
         return None, "edge_tts_not_installed"
 
     try:
-        communicate = edge_tts.Communicate(text=clean, voice=voice or "hi-IN-SwaraNeural")
+        try:
+            communicate = edge_tts.Communicate(
+                text=clean,
+                voice=voice or "hi-IN-SwaraNeural",
+                volume="+65%",
+                rate="+8%",
+                pitch="+3Hz",
+            )
+        except TypeError:
+            communicate = edge_tts.Communicate(text=clean, voice=voice or "hi-IN-SwaraNeural")
         chunks: list[bytes] = []
         async for chunk in communicate.stream():
             if chunk.get("type") == "audio" and chunk.get("data"):

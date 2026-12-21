@@ -209,3 +209,81 @@ async def test_live_plivo_free_voice_webhooks_e2e(monkeypatch):
         import app.api.plivo as plivo_mod
         plivo_mod._PREFER_RECORD_FALLBACK = False
 
+        # Test /api/plivo/free-record with mocked Groq Whisper + Plivo Recording MP3
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        monkeypatch.setenv("GROQ_API_KEY", "gsk_test_mock_key")
+        get_settings.cache_clear()
+
+        mock_rec_resp = MagicMock()
+        mock_rec_resp.content = b"ID3" + b"\x00" * 4000
+        mock_rec_resp.raise_for_status = MagicMock()
+
+        mock_whisper_resp = MagicMock()
+        mock_whisper_resp.status_code = 200
+        mock_whisper_resp.raise_for_status = MagicMock()
+        mock_whisper_resp.json = MagicMock(
+            return_value={
+                "text": "Milk Rusk 300gm ke 5 CB kal subah ke liye likh lo",
+                "segments": [{"no_speech_prob": 0.05}],
+            }
+        )
+
+        mock_chat_resp = MagicMock()
+        mock_chat_resp.status_code = 200
+        mock_chat_resp.raise_for_status = MagicMock()
+        mock_chat_resp.json = MagicMock(
+            return_value={
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"reply": "जी नोट कर लिया, Milk Rusk 300gm के 5 CB कल सुबह के लिए। और कुछ जोड़ना है?", "should_end_call": false, "report_update": {"order_received": true, "order_items": [{"product": "Milk Rusk 300gm", "quantity": "5", "unit": "CB", "delivery_by": "कल सुबह", "notes": ""}], "summary": "Milk Rusk 300gm 5 CB order"}}'
+                        }
+                    }
+                ]
+            }
+        )
+
+        mock_http = MagicMock()
+        mock_http.get = AsyncMock(return_value=mock_rec_resp)
+
+        async def _post_side_effect(url, **kwargs):
+            if "transcriptions" in str(url):
+                return mock_whisper_resp
+            return mock_chat_resp
+
+        mock_http.post = AsyncMock(side_effect=_post_side_effect)
+
+        with patch("app.api.plivo.get_shared_http_client", return_value=mock_http), patch(
+            "app.voice.free_brain.get_shared_http_client", return_value=mock_http
+        ):
+            rec_ans = await client.post(
+                "/api/plivo/answer",
+                data={"CallUUID": "plivo-record-order-101", "From": "+919876543210", "To": "+918065585429"},
+            )
+            assert rec_ans.status_code == 200
+            m_rec = re.search(r"call_session_id=(\d+)", rec_ans.text)
+            assert m_rec is not None
+            rec_sid = int(m_rec.group(1))
+
+            rec_turn = await client.post(
+                f"/api/plivo/free-record?call_session_id={rec_sid}",
+                data={
+                    "RecordUrl": "https://aps1.media.plivo.com/v1/Account/TEST/Recording/rec123.mp3",
+                    "RecordingDuration": "4",
+                },
+            )
+            assert rec_turn.status_code == 200
+            assert "Milk Rusk 300gm" in rec_turn.text
+
+            async with AsyncSessionLocal() as db:
+                from app.db.models import CallSession
+                saved_sess = await db.get(CallSession, rec_sid)
+                assert saved_sess is not None
+                assert saved_sess.report_json is not None
+                assert saved_sess.report_json["order_received"] is True
+                assert saved_sess.report_json["order_items"][0]["product"] == "Milk Rusk 300gm"
+
+        plivo_mod._PREFER_RECORD_FALLBACK = False
+        get_settings.cache_clear()
+
