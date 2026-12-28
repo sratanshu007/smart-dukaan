@@ -167,10 +167,26 @@ class PlivoGeminiCallBridge:
                     "call_uuid": self.call_uuid,
                     "caller_number": session.caller_number,
                     "customer_phone": self.customer_phone,
+                    "customer_name": session.customer_name or "",
                     "direction": session.direction,
+                    "status": session.status,
                 },
             )
             return session, store, product_list_text
+
+    async def _publish_transcript_delta(self, speaker: str, text: str) -> None:
+        """Broadcast live partial speech immediately without waiting for DB turn completion."""
+        if not self.call_session_id or not text:
+            return
+        await state_store.publish_event(
+            "transcript_delta",
+            {
+                "call_session_id": self.call_session_id,
+                "call_uuid": self.call_uuid,
+                "speaker": speaker,
+                "text": text,
+            },
+        )
 
     async def _append_turn(
         self,
@@ -195,15 +211,19 @@ class PlivoGeminiCallBridge:
                 if sess:
                     sess.tool_calls_count += 1
             await db.commit()
+            await db.refresh(turn)
 
         await state_store.publish_event(
             "transcript_turn",
             {
+                "id": turn.id,
                 "call_session_id": self.call_session_id,
                 "call_uuid": self.call_uuid,
                 "speaker": speaker,
                 "text": text,
                 "tool_name": tool_name,
+                "tool_payload": tool_payload,
+                "timestamp": turn.timestamp.isoformat() if turn.timestamp else None,
             },
         )
 
@@ -528,6 +548,8 @@ class PlivoGeminiCallBridge:
             on_tool_event=self._handle_tool_event,
             on_session_error=self._on_gemini_error,
             on_end_call_marker=self._handle_end_call_request,
+            on_input_transcript_delta=lambda txt: self._publish_transcript_delta("caller", txt),
+            on_output_transcript_delta=lambda txt: self._publish_transcript_delta("assistant", txt),
         )
         self.gemini = GeminiLiveSessionRunner(
             model_name=store.gemini_model if store else self.settings.gemini_live_model,

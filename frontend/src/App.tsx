@@ -79,18 +79,60 @@ export const App: React.FC = () => {
     loadOverviewAndStatus().catch(() => {});
 
     let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket(wsUrl("/api/admin/ws/events"));
-      ws.onmessage = () => {
+    let reconnectTimer: number | null = null;
+    let refreshTimer: number | null = null;
+    let unmounted = false;
+
+    const scheduleOverviewRefresh = () => {
+      if (refreshTimer !== null) return;
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = null;
         loadOverviewAndStatus().catch(() => {});
-      };
-    } catch {
-      // ignore ws init failure
-    }
+      }, 400);
+    };
+
+    const connectWs = () => {
+      if (unmounted) return;
+      try {
+        ws = new WebSocket(wsUrl("/api/admin/ws/events"));
+        ws.onmessage = (ev) => {
+          try {
+            const parsed = JSON.parse(ev.data);
+            if (!parsed || parsed.type === "heartbeat") return;
+            window.dispatchEvent(new CustomEvent("sd-live-event", { detail: parsed }));
+            if (
+              parsed.type !== "transcript_delta" &&
+              (parsed.type !== "transcript_turn" || parsed.data?.tool_name)
+            ) {
+              scheduleOverviewRefresh();
+            }
+          } catch {
+            // ignore malformed ws frame
+          }
+        };
+        ws.onclose = () => {
+          if (!unmounted) {
+            reconnectTimer = window.setTimeout(connectWs, 2000);
+          }
+        };
+        ws.onerror = () => {
+          ws?.close();
+        };
+      } catch {
+        if (!unmounted) {
+          reconnectTimer = window.setTimeout(connectWs, 3000);
+        }
+      }
+    };
+
+    connectWs();
     const timer = window.setInterval(() => {
       loadOverviewAndStatus().catch(() => {});
     }, 15000);
     return () => {
+      unmounted = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
       ws?.close();
       window.clearInterval(timer);
     };

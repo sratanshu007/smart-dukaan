@@ -542,3 +542,72 @@ def test_outbound_call_notes_unlisted_custom_request_e2e(monkeypatch) -> None:
             asyncio.run(_restore_free_mode())
 
     get_settings.cache_clear()
+
+
+def test_gemini_live_streams_deltas_and_flushes_input_before_reply(monkeypatch) -> None:
+    """Verify partial transcript deltas stream live and caller speech commits before assistant reply ends."""
+    from types import SimpleNamespace
+    from app.tools.store_tools import ToolRuntimeContext
+    from app.voice.gemini_live import GeminiLiveCallbacks, GeminiLiveSessionRunner
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test_gemini_key")
+    get_settings.cache_clear()
+
+    events: list[tuple[str, str]] = []
+
+    async def _run() -> None:
+        callbacks = GeminiLiveCallbacks(
+            on_audio_24k=lambda _b: asyncio.sleep(0),
+            on_turn_complete=lambda: _rec("turn_complete", ""),
+            on_interrupted=lambda: _rec("interrupted", ""),
+            on_input_transcript=lambda txt: _rec("in_commit", txt),
+            on_output_transcript=lambda txt: _rec("out_commit", txt),
+            on_tool_event=lambda _n, _a, _r: asyncio.sleep(0),
+            on_session_error=lambda _e: asyncio.sleep(0),
+            on_end_call_marker=lambda cls, _r: _rec("end_marker", cls),
+            on_input_transcript_delta=lambda txt: _rec("in_delta", txt),
+            on_output_transcript_delta=lambda txt: _rec("out_delta", txt),
+        )
+
+        async def _rec(kind: str, val: str) -> None:
+            events.append((kind, val))
+
+        runner = GeminiLiveSessionRunner(
+            model_name="gemini-2.5-flash-native-audio-preview-12-2025",
+            voice_name="Aoede",
+            system_instruction="test",
+            tool_ctx=ToolRuntimeContext(
+                call_session_id=1,
+                call_uuid="uuid-delta-1",
+                caller_number="+919811100011",
+                direction="outbound",
+            ),
+            callbacks=callbacks,
+            is_outbound=True,
+        )
+
+        msgs = [
+            SimpleNamespace(server_content=SimpleNamespace(input_transcription=SimpleNamespace(text="Mujhe ", finished=False))),
+            SimpleNamespace(server_content=SimpleNamespace(input_transcription=SimpleNamespace(text="5 CB chahiye", finished=False))),
+            SimpleNamespace(server_content=SimpleNamespace(output_transcription=SimpleNamespace(text="Ji "))),
+            SimpleNamespace(server_content=SimpleNamespace(output_transcription=SimpleNamespace(text="zaroor! [END_CALL]"))),
+            SimpleNamespace(server_content=SimpleNamespace(turn_complete=True)),
+        ]
+
+        class _FakeSession:
+            async def receive(self):
+                for m in msgs:
+                    yield m
+
+        await runner._receive_loop(_FakeSession())
+
+    asyncio.run(_run())
+
+    assert ("in_delta", "Mujhe") in events
+    assert ("in_delta", "Mujhe 5 CB chahiye") in events
+    # Caller speech commits BEFORE assistant delta streams, avoiding waiting for turn_complete
+    assert events.index(("in_commit", "Mujhe 5 CB chahiye")) < events.index(("out_delta", "Ji"))
+    assert ("out_delta", "Ji zaroor!") in events
+    assert ("out_commit", "Ji zaroor!") in events
+    assert ("end_marker", "ai_completed") in events
+    assert ("turn_complete", "") in events

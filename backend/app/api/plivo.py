@@ -232,6 +232,36 @@ async def _save_free_call_outcome(db: AsyncSession, sess: CallSession, report: d
             dist.last_called_at = now
             dist.last_call_status = sess.call_outcome_status
     await db.commit()
+    await state_store.publish_event(
+        "call_ended",
+        {
+            "call_session_id": sess.id,
+            "call_uuid": sess.call_uuid,
+            "status": sess.status,
+            "call_classification": sess.call_classification,
+            "call_outcome_status": sess.call_outcome_status,
+            "duration_seconds": sess.duration_seconds,
+            "ai_summary": sess.ai_summary,
+            "report_json": sess.report_json,
+        },
+    )
+
+
+async def _publish_free_turn(sess: CallSession, turn: CallTranscriptTurn) -> None:
+    """Publish a newly persisted call turn over WebSocket so dashboard updates immediately."""
+    await state_store.publish_event(
+        "transcript_turn",
+        {
+            "id": turn.id,
+            "call_session_id": sess.id,
+            "call_uuid": sess.call_uuid,
+            "speaker": turn.speaker,
+            "text": turn.text,
+            "tool_name": turn.tool_name,
+            "tool_payload": turn.tool_payload,
+            "timestamp": turn.timestamp.isoformat() if turn.timestamp else None,
+        },
+    )
 
 
 async def _parse_plivo_params(request: Request) -> tuple[dict[str, str], dict[str, str]]:
@@ -353,9 +383,26 @@ async def _build_free_answer_response(
             )
         )
     ).scalar_one()
+    opening_turn: CallTranscriptTurn | None = None
     if int(existing_turns or 0) == 0:
-        db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=opening_line))
+        opening_turn = CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=opening_line)
+        db.add(opening_turn)
     await db.commit()
+    if opening_turn is not None:
+        await db.refresh(opening_turn)
+        await state_store.publish_event(
+            "call_started",
+            {
+                "call_session_id": sess.id,
+                "call_uuid": sess.call_uuid,
+                "caller_number": sess.caller_number,
+                "customer_phone": sess.customer_phone,
+                "customer_name": sess.customer_name or "",
+                "direction": sess.direction,
+                "status": sess.status,
+            },
+        )
+        await _publish_free_turn(sess, opening_turn)
 
     mp3_url = await _build_free_tts_url(opening_line, store)
     stt_lang = (
@@ -447,8 +494,11 @@ async def _handle_free_caller_turn(
                 content=build_free_closing_xml(text=closing_msg, mp3_url=mp3_url, language=stt_lang),
                 media_type=_PLIVO_XML_MEDIA_TYPE,
             )
-        db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=reprompt))
+        reprompt_turn = CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=reprompt)
+        db.add(reprompt_turn)
         await db.commit()
+        await db.refresh(reprompt_turn)
+        await _publish_free_turn(sess, reprompt_turn)
         mp3_url = await _build_free_tts_url(reprompt, store)
         return Response(content=_build_listen_xml(reprompt, mp3_url), media_type=_PLIVO_XML_MEDIA_TYPE)
 
@@ -471,6 +521,13 @@ async def _handle_free_caller_turn(
         for t in tx_rows
         if t.speaker in {"caller", "assistant"}
     ]
+    # Commit & stream caller transcript immediately before LLM reply latency
+    caller_turn = CallTranscriptTurn(call_session_id=sess.id, speaker="caller", text=speech_text)
+    db.add(caller_turn)
+    await db.commit()
+    await db.refresh(caller_turn)
+    await _publish_free_turn(sess, caller_turn)
+
     current_report = sess.report_json or empty_report(
         distributor_name=sess.customer_name or "Distributor",
         distributor_city=sess.distributor_city or "",
@@ -495,8 +552,8 @@ async def _handle_free_caller_turn(
         distributor_name=sess.customer_name or "Distributor",
     )
 
-    db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="caller", text=speech_text))
-    db.add(CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=reply_text))
+    assistant_turn = CallTranscriptTurn(call_session_id=sess.id, speaker="assistant", text=reply_text)
+    db.add(assistant_turn)
     sess.report_json = updated_report
     sess.call_outcome_status = updated_report.get("call_status") or "connected"
     sess.callback_time = updated_report.get("callback_time") or ""
@@ -504,6 +561,8 @@ async def _handle_free_caller_turn(
     sess.ai_summary = updated_report.get("summary") or sess.ai_summary
     sess.gemini_model_used = f"free:{provider_used}"
     await db.commit()
+    await db.refresh(assistant_turn)
+    await _publish_free_turn(sess, assistant_turn)
 
     mp3_url = await _build_free_tts_url(reply_text, store)
     if should_end:
@@ -544,25 +603,28 @@ async def plivo_answer_webhook(request: Request, db: AsyncSession = Depends(get_
         existing = await db.execute(select(CallSession).where(CallSession.call_uuid == call_uuid))
         if existing.scalar_one_or_none() is None:
             store = await db.get(StoreSetting, 1)
-            db.add(
-                CallSession(
-                    call_uuid=call_uuid,
-                    caller_number=from_num,
-                    called_number=to_num,
-                    customer_phone=from_num,
-                    direction="inbound",
-                    status="ringing",
-                    gemini_model_used=store.gemini_model if store else settings.gemini_live_model,
-                )
+            new_sess = CallSession(
+                call_uuid=call_uuid,
+                caller_number=from_num,
+                called_number=to_num,
+                customer_phone=from_num,
+                direction="inbound",
+                status="ringing",
+                gemini_model_used=store.gemini_model if store else settings.gemini_live_model,
             )
+            db.add(new_sess)
             await db.commit()
+            await db.refresh(new_sess)
             await state_store.publish_event(
                 "call_ringing",
                 {
+                    "call_session_id": new_sess.id,
                     "call_uuid": call_uuid,
                     "caller_number": from_num,
+                    "customer_phone": from_num,
                     "called_number": to_num,
                     "direction": "inbound",
+                    "status": new_sess.status,
                 },
             )
 

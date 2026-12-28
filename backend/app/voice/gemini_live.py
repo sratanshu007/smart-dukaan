@@ -45,6 +45,8 @@ class GeminiLiveCallbacks:
     on_tool_event: Callable[[str, dict[str, Any], dict[str, Any]], Awaitable[None]]
     on_session_error: Callable[[str], Awaitable[None]]
     on_end_call_marker: Callable[[str, str], Awaitable[None]] | None = None
+    on_input_transcript_delta: Callable[[str], Awaitable[None]] | None = None
+    on_output_transcript_delta: Callable[[str], Awaitable[None]] | None = None
 
 
 class GeminiLiveSessionRunner:
@@ -175,27 +177,39 @@ class GeminiLiveSessionRunner:
                 turn_complete=True,
             )
 
-    async def _flush_transcript_buffers(self) -> None:
+    @staticmethod
+    def _clean_output_text(raw_text: str) -> tuple[str, bool]:
+        """Strip end-of-call markers before displaying/persisting assistant speech."""
+        saw_end_marker = "[end_call]" in raw_text.lower()
+        clean_text = (
+            raw_text.replace("[END_CALL]", "")
+            .replace("[end_call]", "")
+            .strip()
+        )
+        return clean_text, saw_end_marker
+
+    async def _flush_input_buffer(self) -> None:
         if self._in_transcript_buf:
             text = "".join(self._in_transcript_buf).strip()
             self._in_transcript_buf.clear()
             if text:
                 await self.callbacks.on_input_transcript(text)
+
+    async def _flush_output_buffer(self) -> None:
         if self._out_transcript_buf:
             raw_text = "".join(self._out_transcript_buf).strip()
             self._out_transcript_buf.clear()
-            saw_end_marker = "[end_call]" in raw_text.lower()
-            clean_text = (
-                raw_text.replace("[END_CALL]", "")
-                .replace("[end_call]", "")
-                .strip()
-            )
+            clean_text, saw_end_marker = self._clean_output_text(raw_text)
             if clean_text:
                 await self.callbacks.on_output_transcript(clean_text)
             if saw_end_marker and self.callbacks.on_end_call_marker is not None:
                 await self.callbacks.on_end_call_marker(
                     "ai_completed", "AI emitted [END_CALL] marker"
                 )
+
+    async def _flush_transcript_buffers(self) -> None:
+        await self._flush_input_buffer()
+        await self._flush_output_buffer()
 
     async def _session_supervisor_loop(self) -> None:
         candidates = [self.requested_model] + [
@@ -300,10 +314,23 @@ class GeminiLiveSessionRunner:
             in_tx = getattr(server_content, "input_transcription", None)
             if in_tx and getattr(in_tx, "text", None):
                 self._in_transcript_buf.append(in_tx.text)
+                if self.callbacks.on_input_transcript_delta is not None:
+                    partial_in = "".join(self._in_transcript_buf).strip()
+                    if partial_in:
+                        await self.callbacks.on_input_transcript_delta(partial_in)
+            if in_tx and getattr(in_tx, "finished", False):
+                await self._flush_input_buffer()
 
             out_tx = getattr(server_content, "output_transcription", None)
             if out_tx and getattr(out_tx, "text", None):
+                # Finalize caller's input turn before assistant text starts so UI order stays crisp
+                if self._in_transcript_buf:
+                    await self._flush_input_buffer()
                 self._out_transcript_buf.append(out_tx.text)
+                if self.callbacks.on_output_transcript_delta is not None:
+                    clean_partial, _ = self._clean_output_text("".join(self._out_transcript_buf))
+                    if clean_partial:
+                        await self.callbacks.on_output_transcript_delta(clean_partial)
 
             model_turn = getattr(server_content, "model_turn", None)
             if model_turn and getattr(model_turn, "parts", None):

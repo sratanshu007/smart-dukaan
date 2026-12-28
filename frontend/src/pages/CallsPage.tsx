@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { Copy, Phone, PhoneOff, PhoneOutgoing, Search, Wrench, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Copy, Phone, PhoneOff, PhoneOutgoing, Radio, Search, Wrench, X } from "lucide-react";
 import { apiRequest } from "../api/client";
 import type { OutboundCallDraft } from "../App";
 import type { CallSession, CustomerEnquiry, SystemStatus, TranscriptTurn } from "../types";
@@ -63,6 +63,18 @@ export const CallsPage: React.FC<Props> = ({
   const [dialSubmitting, setDialSubmitting] = useState(false);
   const [dialFeedback, setDialFeedback] = useState<string | null>(null);
   const [dialError, setDialError] = useState<string | null>(null);
+  const [autoFollowLive, setAutoFollowLive] = useState(true);
+  const [livePartials, setLivePartials] = useState<{ caller: string; assistant: string }>({
+    caller: "",
+    assistant: "",
+  });
+  const [liveElapsedSec, setLiveElapsedSec] = useState(0);
+
+  const selectedCallIdRef = useRef<number | null>(selectedCallId);
+  const autoFollowRef = useRef<boolean>(autoFollowLive);
+  const timelineBoxRef = useRef<HTMLDivElement | null>(null);
+  selectedCallIdRef.current = selectedCallId;
+  autoFollowRef.current = autoFollowLive;
 
   const loadCalls = async () => {
     const q = new URLSearchParams();
@@ -103,18 +115,180 @@ export const CallsPage: React.FC<Props> = ({
   }, [outboundDraft]);
 
   useEffect(() => {
+    setLivePartials({ caller: "", assistant: "" });
     if (!selectedCallId) {
       setDetail(null);
       return;
     }
+    let cancelled = false;
     apiRequest<{
       call: CallSession;
       transcripts: TranscriptTurn[];
       enquiries: CustomerEnquiry[];
     }>(`/api/admin/calls/${selectedCallId}`)
-      .then(setDetail)
+      .then((fetched) => {
+        if (cancelled) return;
+        setDetail((prev) => {
+          if (!prev || prev.call.id !== fetched.call.id) return fetched;
+          const fetchedIds = new Set(fetched.transcripts.map((t) => t.id));
+          const extraWsTurns = prev.transcripts.filter((t) => !fetchedIds.has(t.id));
+          return extraWsTurns.length
+            ? { ...fetched, transcripts: [...fetched.transcripts, ...extraWsTurns] }
+            : fetched;
+        });
+      })
       .catch(() => { });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedCallId]);
+
+  // Real-time WebSocket stream listener for zero-delay transcripts and call status updates
+  useEffect(() => {
+    const onLiveEvent = (rawEvt: Event) => {
+      const evt = (rawEvt as CustomEvent<{ type: string; data: any }>).detail;
+      if (!evt || !evt.type) return;
+      const data = evt.data || {};
+      const eventCallId = typeof data.call_session_id === "number" ? data.call_session_id : null;
+
+      if (evt.type === "call_ringing") {
+        if (data.call && data.call.id) {
+          setCalls((prev) => {
+            const exists = prev.some((c) => c.id === data.call.id);
+            return exists
+              ? prev.map((c) => (c.id === data.call.id ? { ...c, ...data.call } : c))
+              : [data.call, ...prev];
+          });
+        } else {
+          loadCalls().catch(() => { });
+        }
+        if (autoFollowRef.current && eventCallId) {
+          onSelectCall(eventCallId);
+        }
+        return;
+      }
+
+      if (evt.type === "call_started") {
+        const nextStatus = data.status || "in_progress";
+        if (eventCallId) {
+          setCalls((prev) => {
+            const exists = prev.some((c) => c.id === eventCallId);
+            if (!exists) {
+              loadCalls().catch(() => { });
+              return prev;
+            }
+            return prev.map((c) => (c.id === eventCallId ? { ...c, status: nextStatus } : c));
+          });
+          setDetail((prev) =>
+            prev && prev.call.id === eventCallId
+              ? { ...prev, call: { ...prev.call, status: nextStatus } }
+              : prev
+          );
+          if (autoFollowRef.current && selectedCallIdRef.current !== eventCallId) {
+            onSelectCall(eventCallId);
+          }
+        } else {
+          loadCalls().catch(() => { });
+        }
+        return;
+      }
+
+      if (evt.type === "transcript_delta") {
+        if (!eventCallId || eventCallId !== selectedCallIdRef.current) return;
+        const speaker = data.speaker;
+        const text = String(data.text || "");
+        if (!text) return;
+        if (speaker === "caller" || speaker === "assistant") {
+          setLivePartials((prev) => ({ ...prev, [speaker]: text }));
+        }
+        return;
+      }
+
+      if (evt.type === "transcript_turn") {
+        if (!eventCallId) return;
+        if (data.speaker === "tool") {
+          setCalls((prev) =>
+            prev.map((c) =>
+              c.id === eventCallId ? { ...c, tool_calls_count: (c.tool_calls_count || 0) + 1 } : c
+            )
+          );
+        }
+        if (eventCallId !== selectedCallIdRef.current) return;
+        const newTurn: TranscriptTurn = {
+          id: Number(data.id || Date.now()),
+          speaker: data.speaker,
+          text: String(data.text || ""),
+          tool_name: data.tool_name || null,
+          tool_payload: data.tool_payload || null,
+          timestamp: data.timestamp || new Date().toISOString(),
+        };
+        if (data.speaker === "caller" || data.speaker === "assistant") {
+          setLivePartials((prev) => ({ ...prev, [data.speaker]: "" }));
+        }
+        setDetail((prev) => {
+          if (!prev || prev.call.id !== eventCallId) return prev;
+          const dup = data.id && prev.transcripts.some((t) => t.id === Number(data.id));
+          if (dup) return prev;
+          return {
+            ...prev,
+            call:
+              data.speaker === "tool"
+                ? { ...prev.call, tool_calls_count: (prev.call.tool_calls_count || 0) + 1 }
+                : prev.call,
+            transcripts: [...prev.transcripts, newTurn],
+          };
+        });
+        return;
+      }
+
+      if (evt.type === "call_ended" && eventCallId) {
+        if (eventCallId === selectedCallIdRef.current) {
+          setLivePartials({ caller: "", assistant: "" });
+          apiRequest<{
+            call: CallSession;
+            transcripts: TranscriptTurn[];
+            enquiries: CustomerEnquiry[];
+          }>(`/api/admin/calls/${eventCallId}`)
+            .then(setDetail)
+            .catch(() => { });
+        }
+        loadCalls().catch(() => { });
+      }
+    };
+
+    window.addEventListener("sd-live-event", onLiveEvent);
+    return () => window.removeEventListener("sd-live-event", onLiveEvent);
+  }, [onSelectCall]);
+
+  // Live call duration tick & auto-scroll transcript viewport while active
+  const activeCallStatus = detail?.call?.status || "";
+  const isSelectedCallLive =
+    activeCallStatus === "initiating" ||
+    activeCallStatus === "ringing" ||
+    activeCallStatus === "in_progress";
+
+  useEffect(() => {
+    if (!isSelectedCallLive || !detail?.call) {
+      setLiveElapsedSec(detail?.call?.duration_seconds || 0);
+      return;
+    }
+    const anchor = detail.call.answered_at || detail.call.started_at;
+    const updateTick = () => {
+      if (!anchor) return;
+      const diff = Math.max(0, Math.floor((Date.now() - new Date(anchor).getTime()) / 1000));
+      setLiveElapsedSec(diff);
+    };
+    updateTick();
+    const id = window.setInterval(updateTick, 1000);
+    return () => window.clearInterval(id);
+  }, [isSelectedCallLive, detail?.call?.id, detail?.call?.answered_at, detail?.call?.started_at, detail?.call?.duration_seconds]);
+
+  useEffect(() => {
+    if (!timelineBoxRef.current) return;
+    if (isSelectedCallLive || livePartials.caller || livePartials.assistant) {
+      timelineBoxRef.current.scrollTop = timelineBoxRef.current.scrollHeight;
+    }
+  }, [detail?.transcripts.length, livePartials.caller, livePartials.assistant, isSelectedCallLive]);
 
   const placeOutboundCall = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,8 +308,13 @@ export const CallsPage: React.FC<Props> = ({
       setDialFeedback(
         `Outgoing AI call initiated to ${res.call.customer_phone || res.call.called_number} (${res.call.status}).`
       );
-      await loadCalls();
+      setCalls((prev) =>
+        prev.some((c) => c.id === res.call.id) ? prev : [res.call, ...prev]
+      );
+      setDetail({ call: res.call, transcripts: [], enquiries: [] });
+      setLivePartials({ caller: "", assistant: "" });
       onSelectCall(res.call.id);
+      loadCalls().catch(() => { });
     } catch (err) {
       setDialError(err instanceof Error ? err.message : "Failed to initiate outgoing call");
     } finally {
@@ -185,6 +364,14 @@ export const CallsPage: React.FC<Props> = ({
               <Search size={15} /> Search
             </button>
           </form>
+          <button
+            type="button"
+            className={`btn ${autoFollowLive ? "btn-primary" : ""}`}
+            onClick={() => setAutoFollowLive((v) => !v)}
+            title="Nayi call dial ya receive hote hi live transcript panel auto-open karein"
+          >
+            <Radio size={15} /> {autoFollowLive ? "Live Auto-Follow: ON" : "Live Auto-Follow: OFF"}
+          </button>
           <button
             className="btn btn-primary"
             onClick={() => {
@@ -483,47 +670,82 @@ export const CallsPage: React.FC<Props> = ({
                 </div>
               )}
 
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-muted)", marginBottom: 10 }}>
-                CONVERSATION & TOOL CALL TIMELINE ({detail.transcripts.length})
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text-muted)", display: "flex", alignItems: "center", gap: 8 }}>
+                  <span>CONVERSATION & TOOL CALL TIMELINE ({detail.transcripts.length})</span>
+                  {isSelectedCallLive && (
+                    <span className="badge badge-danger" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <span className="live-dot" />
+                      LIVE · {liveElapsedSec}s
+                    </span>
+                  )}
+                </div>
+                {isSelectedCallLive && (
+                  <span style={{ fontSize: 12, color: "var(--brand-teal)", fontWeight: 600 }}>
+                    Real-time transcript streaming active
+                  </span>
+                )}
               </div>
 
-              <div style={{ maxHeight: 480, overflowY: "auto" }}>
-                {detail.transcripts.length ? (
-                  detail.transcripts.map((t) => (
-                    <div
-                      key={t.id}
-                      className={`transcript-bubble ${t.speaker === "caller"
-                        ? "transcript-caller"
-                        : t.speaker === "assistant"
-                          ? "transcript-assistant"
-                          : "transcript-tool"
-                        }`}
-                    >
-                      <div style={{ fontWeight: 700, fontSize: 11.5, marginBottom: 3, textTransform: "uppercase" }}>
-                        {t.speaker === "tool" ? (
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                            <Wrench size={12} /> Tool: {t.tool_name}
-                          </span>
-                        ) : (
-                          t.speaker
+              <div ref={timelineBoxRef} style={{ maxHeight: 480, overflowY: "auto" }}>
+                {detail.transcripts.length || livePartials.caller || livePartials.assistant ? (
+                  <>
+                    {detail.transcripts.map((t) => (
+                      <div
+                        key={t.id}
+                        className={`transcript-bubble ${t.speaker === "caller"
+                          ? "transcript-caller"
+                          : t.speaker === "assistant"
+                            ? "transcript-assistant"
+                            : "transcript-tool"
+                          }`}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: 11.5, marginBottom: 3, textTransform: "uppercase" }}>
+                          {t.speaker === "tool" ? (
+                            <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                              <Wrench size={12} /> Tool: {t.tool_name}
+                            </span>
+                          ) : (
+                            t.speaker
+                          )}
+                        </div>
+                        <div>{t.text}</div>
+                        {t.tool_payload && (
+                          <details style={{ marginTop: 6 }}>
+                            <summary style={{ cursor: "pointer", fontSize: 12 }}>
+                              View catalog query & tool result
+                            </summary>
+                            <pre style={{ fontSize: 11.5, whiteSpace: "pre-wrap", margin: "6px 0 0" }}>
+                              {JSON.stringify(t.tool_payload, null, 2)}
+                            </pre>
+                          </details>
                         )}
                       </div>
-                      <div>{t.text}</div>
-                      {t.tool_payload && (
-                        <details style={{ marginTop: 6 }}>
-                          <summary style={{ cursor: "pointer", fontSize: 12 }}>
-                            View catalog query & tool result
-                          </summary>
-                          <pre style={{ fontSize: 11.5, whiteSpace: "pre-wrap", margin: "6px 0 0" }}>
-                            {JSON.stringify(t.tool_payload, null, 2)}
-                          </pre>
-                        </details>
-                      )}
-                    </div>
-                  ))
+                    ))}
+                    {livePartials.caller && (
+                      <div className="transcript-bubble transcript-caller transcript-live">
+                        <div style={{ fontWeight: 700, fontSize: 11.5, marginBottom: 3, textTransform: "uppercase", display: "flex", alignItems: "center", gap: 6 }}>
+                          <span className="live-dot" /> CALLER (SPEAKING LIVE...)
+                        </div>
+                        <div>{livePartials.caller}</div>
+                      </div>
+                    )}
+                    {livePartials.assistant && (
+                      <div className="transcript-bubble transcript-assistant transcript-live">
+                        <div style={{ fontWeight: 700, fontSize: 11.5, marginBottom: 3, textTransform: "uppercase", display: "flex", alignItems: "center", gap: 6 }}>
+                          <span className="live-dot" /> ASSISTANT (SPEAKING LIVE...)
+                        </div>
+                        <div>{livePartials.assistant}</div>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <div style={{ color: "var(--text-muted)", fontSize: 13.5, padding: 16 }}>
-                    No transcript turns recorded for this call.
+                    {isSelectedCallLive
+                      ? detail.call.status === "ringing" || detail.call.status === "initiating"
+                        ? "Phone ring ho raha hai... Call pick hote hi live transcript yahan turant chalenge."
+                        : "Call connected — aawaz aate hi live transcript yahan turant dikhne lagenge."
+                      : "No transcript turns recorded for this call."}
                   </div>
                 )}
               </div>

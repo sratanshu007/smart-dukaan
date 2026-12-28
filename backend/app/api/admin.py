@@ -707,7 +707,10 @@ async def _initiate_outbound_call_internal(
             "call_session_id": sess.id,
             "call_uuid": sess.call_uuid,
             "customer_phone": sess.customer_phone,
+            "customer_name": sess.customer_name or "",
             "direction": "outbound",
+            "status": sess.status,
+            "call": _ser_call(sess),
         },
     )
     return (
@@ -1261,13 +1264,31 @@ async def admin_live_events(websocket: WebSocket) -> None:
         await websocket.close(code=4401)
         return
     await websocket.accept()
+    send_lock = asyncio.Lock()
+
+    async def _heartbeat() -> None:
+        while True:
+            await asyncio.sleep(25)
+            async with send_lock:
+                await websocket.send_text(json.dumps({"type": "heartbeat"}))
+
+    hb_task = asyncio.create_task(_heartbeat())
     try:
         async for evt in state_store.subscribe_events():
-            await websocket.send_text(json.dumps(evt))
+            async with send_lock:
+                await websocket.send_text(json.dumps(evt))
     except WebSocketDisconnect:
         pass
     except Exception:
         pass
+    finally:
+        hb_task.cancel()
+        try:
+            await hb_task
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass
 
 
 @router.websocket("/ws/diagnostic-voice")
