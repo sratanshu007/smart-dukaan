@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   Activity,
   Bell,
+  FileText,
   LayoutDashboard,
   LogOut,
   Package,
@@ -14,6 +15,7 @@ import { apiRequest, clearToken, getToken, wsUrl } from "./api/client";
 import { CallsPage } from "./pages/CallsPage";
 import { DiagnosticsPage } from "./pages/DiagnosticsPage";
 import { DistributorsPage } from "./pages/DistributorsPage";
+import { DocumentsPage } from "./pages/DocumentsPage";
 import { EnquiriesPage } from "./pages/EnquiriesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -33,7 +35,7 @@ export interface OutboundCallDraft {
   related_callback_id?: number | null;
 }
 
-type TabKey = "overview" | "distributors" | "calls" | "enquiries" | "products" | "settings" | "diagnostics";
+type TabKey = "overview" | "documents" | "distributors" | "calls" | "enquiries" | "products" | "settings" | "diagnostics";
 
 export const App: React.FC = () => {
   const [authedUser, setAuthedUser] = useState<string | null>(null);
@@ -102,7 +104,9 @@ export const App: React.FC = () => {
             window.dispatchEvent(new CustomEvent("sd-live-event", { detail: parsed }));
             if (
               parsed.type !== "transcript_delta" &&
-              (parsed.type !== "transcript_turn" || parsed.data?.tool_name)
+              (parsed.type !== "transcript_turn" || parsed.data?.tool_name) &&
+              (parsed.type !== "document_contact_updated" ||
+                ["completed", "missed", "failed"].includes(parsed.data?.call_status))
             ) {
               scheduleOverviewRefresh();
             }
@@ -152,6 +156,7 @@ export const App: React.FC = () => {
 
   const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     { key: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
+    { key: "documents", label: "Photo / PDF Dialer", icon: <FileText size={17} /> },
     { key: "distributors", label: "Distributors (Priya)", icon: <Users size={17} /> },
     { key: "calls", label: "Calls & JSON Reports", icon: <PhoneCall size={17} /> },
     { key: "enquiries", label: "CB Orders & Complaints", icon: <Bell size={17} /> },
@@ -251,6 +256,15 @@ export const App: React.FC = () => {
                   context_note: "",
                 })
               }
+            />
+          )}
+          {tab === "documents" && (
+            <DocumentsPage
+              status={status}
+              onOpenCall={(id) => {
+                setSelectedCallId(id);
+                setTab("calls");
+              }}
             />
           )}
           {tab === "distributors" && (

@@ -294,3 +294,56 @@ export interface SystemStatus {
     gemini_output_format: string;
   };
 }
+
+export interface DocumentCallSessionSnapshot {
+  id: number;
+  status: string;
+  duration_seconds: number;
+  ai_summary: string;
+  call_outcome_status: string;
+  call_classification: string;
+  report_json?: DistributorReportJson | null;
+  callback_time: string;
+  questions_to_answer: string;
+  error_message: string;
+  started_at: string | null;
+  ended_at: string | null;
+}
+
+export interface DocumentContact {
+  id: number;
+  campaign_id: number;
+  name: string;
+  phone_number: string;
+  raw_phone: string;
+  city: string;
+  topic_or_purpose: string;
+  extracted_data: Record<string, unknown>;
+  notes: string;
+  call_status: string;
+  last_call_session_id: number | null;
+  last_call_summary: string;
+  last_call_outcome: string;
+  is_selected: boolean;
+  call_session: DocumentCallSessionSnapshot | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface DocumentCampaign {
+  id: number;
+  title: string;
+  filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  document_summary: string;
+  call_topic: string;
+  extractor_used: string;
+  total_contacts: number;
+  called_count: number;
+  completed_count: number;
+  pending_count: number;
+  queue_running: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}

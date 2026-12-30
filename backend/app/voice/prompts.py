@@ -187,6 +187,23 @@ def build_outbound_opening_line(
             f"गुड मॉर्निंग {cust_ji}! मैं {agent} बोल रही हूँ {company_name} से। "
             f"आपकी कस्टम रिक्वायरमेंट और आज ({date_str}) के ऑर्डर के बारे में बात करनी थी।"
         )
+    if purpose_low == "document_campaign":
+        first_ctx = ""
+        for ln in (outbound_context or "").splitlines():
+            clean_ln = ln.strip()
+            if clean_ln.lower().startswith(("call topic / objective:", "specific purpose for this number:")):
+                first_ctx = clean_ln.split(":", 1)[1].strip()[:90]
+                if clean_ln.lower().startswith("specific purpose"):
+                    break
+        if first_ctx:
+            return (
+                f"नमस्ते {cust_ji}! मैं {agent} बोल रही हूँ {company_name} से। "
+                f"हमने {first_ctx} के बारे में बात करने के लिए कॉल किया था। क्या अभी 1 मिनट बात हो सकती है?"
+            )
+        return (
+            f"नमस्ते {cust_ji}! मैं {agent} बोल रही हूँ {company_name} से। "
+            "एक ज़रूरी जानकारी और अपडेट कन्फ़र्म करने के लिए कॉल किया था। क्या अभी 1 मिनट बात हो सकती है?"
+        )
     extra = f" — {outbound_context.strip()[:100]}" if outbound_context.strip() else ""
     return (
         f"गुड मॉर्निंग {cust_ji}! मैं {agent} बोल रही हूँ {company_name} से। "
@@ -360,6 +377,12 @@ def build_smart_dukaan_system_instruction(
 - Company Info: {business_info}
 - Call Direction: {"OUTBOUND (Outbound Call Mode — ACTIVE)" if is_outbound else "INBOUND"}
 - Opening Line: "{resolved_outbound_greeting if is_outbound else greeting}"{recording_clause}
+{f'''
+# ACTIVE DOCUMENT / CONTACT CALL OBJECTIVE (PRIORITY OVER DEFAULT ORDER FLOW)
+This call is placed to **{dist_name}** from an uploaded document/photo list.
+Focus primarily on the extracted details & objective below (unless they themselves ask about products/orders):
+{outbound_context.strip()}
+Confirm details politely in 1-2 short sentences, capture their response clearly, call `record_distributor_call_outcome` (putting what was discussed into `summary` and any follow-up/questions into `questions_to_answer` / `callback_time`), and `end_call` on goodbye.''' if is_outbound and (outbound_purpose or '').strip().lower() == 'document_campaign' else ''}
 - {caller_id_line}
 - {whatsapp_status_line}
 - {manager_status}
@@ -379,7 +402,19 @@ def build_smart_dukaan_system_instruction(
 
     outbound_section = ""
     if is_outbound:
-        outbound_section = f"""
+        if (outbound_purpose or "").strip().lower() == "document_campaign":
+            outbound_section = f"""
+
+## Outbound Call Mode (Uploaded Photo / PDF Contact Call — ACTIVE NOW)
+You initiated this OUTGOING phone call to **{dist_name}** (City/Area: **{dist_city}**, Phone: {normalized_caller or caller_number or "on file"}) from an uploaded photo/PDF list.
+- **Extracted Contact & Call Topic Context (PRIMARY GOAL):**
+{outbound_context.strip() or "Confirm contact details, share/verify the document note, and record customer's response."}
+- Immediately when the line connects and someone says hello (or right on connect), speak:
+  "{resolved_outbound_greeting}"
+- Speak politely in the caller's language (Hindi/Hinglish/English) about THIS exact context/topic above (do NOT force biscuit/rusk order pitch unless the extracted context or caller asks for it!).
+- Capture what the person confirms, says, asks, or promises (`record_distributor_call_outcome`, `note_customer_request`, `create_customer_order`, or `log_customer_complaint`) so the dashboard shows exact details of what you spoke about, then call `end_call` politely."""
+        else:
+            outbound_section = f"""
 
 ## Outbound Call Mode (Daily Morning Distributor Call — ACTIVE NOW)
 You initiated this OUTGOING phone call to distributor **{dist_name}** (City/Area: **{dist_city}**, Phone: {normalized_caller or caller_number or "on file"}).

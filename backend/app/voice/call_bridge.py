@@ -22,6 +22,7 @@ from app.db.models import (
     StoreSetting,
 )
 from app.services.catalogue import build_prompt_product_list_text
+from app.services.document_extractor import sync_document_contact_for_session
 from app.services.notifications import enqueue_and_dispatch_owner_notifications
 from app.services.plivo_service import hangup_live_call, transfer_live_call
 from app.services.summary_service import finalize_call_session
@@ -142,6 +143,7 @@ class PlivoGeminiCallBridge:
                 )
             await db.commit()
             await db.refresh(session)
+            await sync_document_contact_for_session(db, session)
             self.call_session_id = session.id
             self.call_uuid = session.call_uuid
             self.direction = session.direction

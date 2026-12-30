@@ -86,6 +86,7 @@ _SCHEMA_COLUMN_MIGRATIONS: dict[str, list[tuple[str, str]]] = {
         ("report_json", "JSON"),
         ("related_enquiry_id", "INTEGER"),
         ("related_callback_id", "INTEGER"),
+        ("document_contact_id", "INTEGER"),
         ("call_classification", "VARCHAR(48) NOT NULL DEFAULT 'genuine_inquiry'"),
         ("ended_by_ai", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ("end_call_reason", "VARCHAR(200)"),

@@ -58,7 +58,7 @@ export const statusBadge = (st: string) => {
     s === "inbound"
   )
     return "badge badge-teal";
-  if (s === "pending" || s === "callback_pending" || s === "new" || s === "custom_request" || s === "outbound")
+  if (s === "pending" || s === "queued" || s === "callback_pending" || s === "new" || s === "custom_request" || s === "outbound")
     return "badge badge-warning";
   if (s === "missed" || s === "failed" || s === "complaint")
     return "badge badge-danger";

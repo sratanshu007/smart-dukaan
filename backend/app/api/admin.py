@@ -4,7 +4,7 @@ from decimal import Decimal
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +17,7 @@ from app.core.config import (
 )
 from app.core.redis_client import state_store
 from app.core.security import decode_access_token
-from app.db.base import get_db
+from app.db.base import AsyncSessionLocal, get_db
 from app.db.models import (
     AdminUser,
     CallbackRequest,
@@ -25,11 +25,19 @@ from app.db.models import (
     CallTranscriptTurn,
     CustomerEnquiry,
     Distributor,
+    DocumentCampaign,
+    DocumentContact,
     NotificationDelivery,
     Product,
     StoreSetting,
 )
 from app.services.catalogue import format_inr, search_products_db, serialize_product
+from app.services.document_extractor import (
+    build_document_contact_context,
+    extract_contacts_from_document,
+    resolve_document_mime,
+    sync_document_contact_for_session,
+)
 from uuid import uuid4
 
 from app.services.notifications import (
@@ -158,6 +166,7 @@ class OutboundCallCreate(BaseModel):
     opening_line: str = ""
     related_enquiry_id: int | None = None
     related_callback_id: int | None = None
+    document_contact_id: int | None = None
     ring_timeout: int = Field(default=45, ge=15, le=120)
     max_duration_seconds: int = Field(default=300, ge=60, le=3600)
 
@@ -231,6 +240,7 @@ def _ser_call(c: CallSession) -> dict[str, Any]:
         "plivo_request_uuid": getattr(c, "plivo_request_uuid", None),
         "related_enquiry_id": getattr(c, "related_enquiry_id", None),
         "related_callback_id": getattr(c, "related_callback_id", None),
+        "document_contact_id": getattr(c, "document_contact_id", None),
         "status": c.status,
         "detected_language": c.detected_language,
         "recording_consent_announced": c.recording_consent_announced,
@@ -669,6 +679,7 @@ async def _initiate_outbound_call_internal(
         outbound_opening_line=opening_line,
         related_enquiry_id=body.related_enquiry_id,
         related_callback_id=body.related_callback_id,
+        document_contact_id=body.document_contact_id,
         status="initiating",
         gemini_model_used=store.gemini_model if store else settings.gemini_live_model,
     )
@@ -690,6 +701,7 @@ async def _initiate_outbound_call_internal(
         sess.ended_at = datetime.now(timezone.utc)
         await db.commit()
         await db.refresh(sess)
+        await sync_document_contact_for_session(db, sess)
         status_code = 400 if "required" in err_msg.lower() or "public_base_url" in err_msg.lower() else 502
         return False, status_code, {"detail": err_msg, "call": _ser_call(sess)}
 
@@ -700,6 +712,7 @@ async def _initiate_outbound_call_internal(
     sess.status = "ringing"
     await db.commit()
     await db.refresh(sess)
+    await sync_document_contact_for_session(db, sess)
 
     await state_store.publish_event(
         "call_ringing",
@@ -898,6 +911,547 @@ async def call_distributors_batch(
         "failed_count": len(results) - initiated_count,
         "results": results,
     }
+
+
+# ---------------------------------------------------------------------------
+# Photo / PDF Upload & Extracted Contacts Calling Campaigns
+# ---------------------------------------------------------------------------
+_MAX_DOCUMENT_BYTES = 15 * 1024 * 1024
+_DOCUMENT_QUEUE_TASKS: dict[int, asyncio.Task[None]] = {}
+
+
+class DocumentCampaignUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    call_topic: str | None = None
+
+
+class DocumentContactCreate(BaseModel):
+    name: str = ""
+    phone_number: str = Field(min_length=10, max_length=32)
+    city: str = ""
+    topic_or_purpose: str = ""
+    extracted_data: dict[str, Any] = Field(default_factory=dict)
+    notes: str = ""
+    is_selected: bool = True
+
+
+class DocumentContactUpdate(BaseModel):
+    name: str | None = None
+    phone_number: str | None = None
+    city: str | None = None
+    topic_or_purpose: str | None = None
+    extracted_data: dict[str, Any] | None = None
+    notes: str | None = None
+    is_selected: bool | None = None
+
+
+class DocumentBatchCallRequest(BaseModel):
+    contact_ids: list[int] | None = None
+    delay_seconds: int = Field(default=4, ge=0, le=30)
+    only_pending: bool = False
+    background: bool = True
+
+
+def _ser_document_contact(
+    c: DocumentContact, sess: CallSession | None = None
+) -> dict[str, Any]:
+    call_info = None
+    if sess is not None:
+        call_info = {
+            "id": sess.id,
+            "status": sess.status,
+            "duration_seconds": sess.duration_seconds,
+            "ai_summary": sess.ai_summary or "",
+            "call_outcome_status": getattr(sess, "call_outcome_status", "") or "",
+            "call_classification": sess.call_classification or "",
+            "report_json": getattr(sess, "report_json", None),
+            "callback_time": getattr(sess, "callback_time", "") or "",
+            "questions_to_answer": getattr(sess, "questions_to_answer", "") or "",
+            "error_message": sess.error_message or "",
+            "started_at": sess.started_at.isoformat() if sess.started_at else None,
+            "ended_at": sess.ended_at.isoformat() if sess.ended_at else None,
+        }
+    return {
+        "id": c.id,
+        "campaign_id": c.campaign_id,
+        "name": c.name,
+        "phone_number": c.phone_number,
+        "raw_phone": c.raw_phone,
+        "city": c.city,
+        "topic_or_purpose": c.topic_or_purpose,
+        "extracted_data": c.extracted_data or {},
+        "notes": c.notes,
+        "call_status": (sess.status if sess is not None and sess.status else c.call_status),
+        "last_call_session_id": c.last_call_session_id,
+        "last_call_summary": (
+            (sess.ai_summary if sess is not None and sess.ai_summary else "")
+            or c.last_call_summary
+        ),
+        "last_call_outcome": (
+            (getattr(sess, "call_outcome_status", "") if sess is not None else "")
+            or c.last_call_outcome
+        ),
+        "is_selected": c.is_selected,
+        "call_session": call_info,
+        "created_at": c.created_at.isoformat() if c.created_at else None,
+        "updated_at": c.updated_at.isoformat() if c.updated_at else None,
+    }
+
+
+def _ser_document_campaign(
+    camp: DocumentCampaign, contacts: list[DocumentContact]
+) -> dict[str, Any]:
+    task = _DOCUMENT_QUEUE_TASKS.get(camp.id)
+    queue_running = bool(task and not task.done())
+    completed_count = sum(1 for c in contacts if c.call_status == "completed")
+    called_count = sum(1 for c in contacts if c.call_status not in {"pending", "queued"})
+    return {
+        "id": camp.id,
+        "title": camp.title,
+        "filename": camp.filename,
+        "mime_type": camp.mime_type,
+        "file_size_bytes": camp.file_size_bytes,
+        "document_summary": camp.document_summary,
+        "call_topic": camp.call_topic,
+        "extractor_used": camp.extractor_used,
+        "total_contacts": len(contacts),
+        "called_count": called_count,
+        "completed_count": completed_count,
+        "pending_count": len(contacts) - called_count,
+        "queue_running": queue_running,
+        "created_at": camp.created_at.isoformat() if camp.created_at else None,
+        "updated_at": camp.updated_at.isoformat() if camp.updated_at else None,
+    }
+
+
+async def _launch_call_for_document_contact(
+    db: AsyncSession,
+    campaign: DocumentCampaign,
+    contact: DocumentContact,
+) -> tuple[bool, int, dict[str, Any]]:
+    context_note = build_document_contact_context(
+        campaign_topic=campaign.call_topic,
+        document_summary=campaign.document_summary,
+        contact_topic=contact.topic_or_purpose,
+        extracted_data=contact.extracted_data,
+        notes=contact.notes,
+    )
+    return await _initiate_outbound_call_internal(
+        db,
+        OutboundCallCreate(
+            to_number=contact.phone_number,
+            customer_name=contact.name or "Customer",
+            distributor_city=contact.city,
+            call_purpose="document_campaign",
+            context_note=context_note,
+            document_contact_id=contact.id,
+        ),
+    )
+
+
+async def _run_document_call_queue(
+    campaign_id: int, contact_ids: list[int], delay_seconds: int
+) -> None:
+    try:
+        for idx, cid in enumerate(contact_ids):
+            async with AsyncSessionLocal() as db:
+                camp = await db.get(DocumentCampaign, campaign_id)
+                contact = await db.get(DocumentContact, cid)
+                if camp is None or contact is None:
+                    continue
+                if contact.call_status != "queued":
+                    continue
+                await _launch_call_for_document_contact(db, camp, contact)
+            if idx + 1 < len(contact_ids) and delay_seconds > 0:
+                await asyncio.sleep(delay_seconds)
+    except asyncio.CancelledError:
+        async with AsyncSessionLocal() as db:
+            rows = (
+                await db.execute(
+                    select(DocumentContact).where(
+                        DocumentContact.campaign_id == campaign_id,
+                        DocumentContact.call_status == "queued",
+                    )
+                )
+            ).scalars().all()
+            for r in rows:
+                r.call_status = "pending"
+                await state_store.publish_event(
+                    "document_contact_updated",
+                    {
+                        "campaign_id": campaign_id,
+                        "contact_id": r.id,
+                        "call_status": "pending",
+                    },
+                )
+            await db.commit()
+    finally:
+        cur = _DOCUMENT_QUEUE_TASKS.get(campaign_id)
+        if cur is asyncio.current_task():
+            _DOCUMENT_QUEUE_TASKS.pop(campaign_id, None)
+
+
+async def _build_campaign_detail_payload(
+    db: AsyncSession, camp: DocumentCampaign
+) -> dict[str, Any]:
+    contacts = list(
+        (
+            await db.execute(
+                select(DocumentContact)
+                .where(DocumentContact.campaign_id == camp.id)
+                .order_by(DocumentContact.id.asc())
+            )
+        ).scalars().all()
+    )
+    sess_ids = [c.last_call_session_id for c in contacts if c.last_call_session_id]
+    sess_map: dict[int, CallSession] = {}
+    if sess_ids:
+        sess_rows = (
+            await db.execute(select(CallSession).where(CallSession.id.in_(sess_ids)))
+        ).scalars().all()
+        sess_map = {s.id: s for s in sess_rows}
+    return {
+        "campaign": _ser_document_campaign(camp, contacts),
+        "contacts": [
+            _ser_document_contact(c, sess_map.get(c.last_call_session_id) if c.last_call_session_id else None)
+            for c in contacts
+        ],
+    }
+
+
+@router.post("/documents/extract")
+async def upload_and_extract_document(
+    file: UploadFile = File(...),
+    title: str = Form(""),
+    call_topic: str = Form(""),
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    filename = (file.filename or "uploaded_file").strip()
+    mime_type = resolve_document_mime(filename, file.content_type)
+    if not mime_type:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file type. Please upload a Photo (JPG/PNG/WebP), PDF, TXT, or CSV file.",
+        )
+
+    file_bytes = await file.read()
+    if not file_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+    if len(file_bytes) > _MAX_DOCUMENT_BYTES:
+        raise HTTPException(status_code=400, detail="File too large (maximum 15 MB allowed).")
+
+    extracted = await extract_contacts_from_document(
+        file_bytes=file_bytes,
+        filename=filename,
+        mime_type=mime_type,
+        user_topic_hint=call_topic,
+    )
+
+    clean_title = title.strip() or filename.rsplit(".", 1)[0][:180] or "Document Contact List"
+    camp = DocumentCampaign(
+        title=clean_title,
+        filename=filename[:255],
+        mime_type=mime_type,
+        file_size_bytes=len(file_bytes),
+        document_summary=extracted["document_summary"],
+        call_topic=extracted["suggested_call_topic"] or call_topic.strip(),
+        extractor_used=extracted["extractor_used"],
+    )
+    db.add(camp)
+    await db.commit()
+    await db.refresh(camp)
+
+    for row in extracted["contacts"]:
+        db.add(
+            DocumentContact(
+                campaign_id=camp.id,
+                name=row["name"],
+                phone_number=row["phone_number"],
+                raw_phone=row["raw_phone"],
+                city=row["city"],
+                topic_or_purpose=row["topic_or_purpose"],
+                extracted_data=row["extracted_data"],
+                notes=row["notes"],
+                call_status="pending",
+                is_selected=True,
+            )
+        )
+    await db.commit()
+
+    payload = await _build_campaign_detail_payload(db, camp)
+    payload["extraction_warning"] = extracted.get("error", "")
+    return payload
+
+
+@router.get("/documents")
+async def list_document_campaigns(
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    camps = list(
+        (await db.execute(select(DocumentCampaign).order_by(desc(DocumentCampaign.created_at)).limit(50)))
+        .scalars()
+        .all()
+    )
+    camp_ids = [c.id for c in camps]
+    by_camp: dict[int, list[DocumentContact]] = {cid: [] for cid in camp_ids}
+    if camp_ids:
+        contacts = (
+            await db.execute(
+                select(DocumentContact).where(DocumentContact.campaign_id.in_(camp_ids))
+            )
+        ).scalars().all()
+        for ct in contacts:
+            by_camp.setdefault(ct.campaign_id, []).append(ct)
+    return {
+        "campaigns": [_ser_document_campaign(c, by_camp.get(c.id, [])) for c in camps]
+    }
+
+
+@router.get("/documents/{campaign_id}")
+async def get_document_campaign(
+    campaign_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    camp = await db.get(DocumentCampaign, campaign_id)
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Document campaign not found")
+    return await _build_campaign_detail_payload(db, camp)
+
+
+@router.patch("/documents/{campaign_id}")
+async def update_document_campaign(
+    campaign_id: int,
+    body: DocumentCampaignUpdate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    camp = await db.get(DocumentCampaign, campaign_id)
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Document campaign not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        if v is not None:
+            setattr(camp, k, v.strip() if isinstance(v, str) else v)
+    await db.commit()
+    await db.refresh(camp)
+    return await _build_campaign_detail_payload(db, camp)
+
+
+@router.delete("/documents/{campaign_id}")
+async def delete_document_campaign(
+    campaign_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    task = _DOCUMENT_QUEUE_TASKS.pop(campaign_id, None)
+    if task and not task.done():
+        task.cancel()
+    camp = await db.get(DocumentCampaign, campaign_id)
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Document campaign not found")
+    await db.delete(camp)
+    await db.commit()
+    return {"deleted": True, "id": campaign_id}
+
+
+@router.post("/documents/{campaign_id}/contacts")
+async def add_document_contact(
+    campaign_id: int,
+    body: DocumentContactCreate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    camp = await db.get(DocumentCampaign, campaign_id)
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Document campaign not found")
+    e164 = normalize_indian_phone(body.phone_number, with_plus=True)
+    if not e164:
+        raise HTTPException(status_code=400, detail="Valid 10-digit Indian mobile number is required.")
+    ct = DocumentContact(
+        campaign_id=camp.id,
+        name=body.name.strip()[:160],
+        phone_number=e164,
+        raw_phone=body.phone_number.strip()[:64],
+        city=body.city.strip()[:120],
+        topic_or_purpose=body.topic_or_purpose.strip()[:240],
+        extracted_data=body.extracted_data or {},
+        notes=body.notes.strip(),
+        call_status="pending",
+        is_selected=body.is_selected,
+    )
+    db.add(ct)
+    await db.commit()
+    await db.refresh(ct)
+    return {"contact": _ser_document_contact(ct)}
+
+
+@router.patch("/documents/contacts/{contact_id}")
+async def update_document_contact(
+    contact_id: int,
+    body: DocumentContactUpdate,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    ct = await db.get(DocumentContact, contact_id)
+    if ct is None:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    data = body.model_dump(exclude_unset=True)
+    if "phone_number" in data and data["phone_number"] is not None:
+        e164 = normalize_indian_phone(data["phone_number"], with_plus=True)
+        if not e164:
+            raise HTTPException(status_code=400, detail="Invalid phone number.")
+        ct.raw_phone = str(data["phone_number"])[:64]
+        ct.phone_number = e164
+        del data["phone_number"]
+    for k, v in data.items():
+        if v is not None:
+            setattr(ct, k, v.strip() if isinstance(v, str) else v)
+    await db.commit()
+    await db.refresh(ct)
+    return {"contact": _ser_document_contact(ct)}
+
+
+@router.delete("/documents/contacts/{contact_id}")
+async def delete_document_contact(
+    contact_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    ct = await db.get(DocumentContact, contact_id)
+    if ct is None:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    await db.delete(ct)
+    await db.commit()
+    return {"deleted": True, "id": contact_id}
+
+
+@router.post("/documents/contacts/{contact_id}/call")
+async def call_document_contact(
+    contact_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    ct = await db.get(DocumentContact, contact_id)
+    if ct is None:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    camp = await db.get(DocumentCampaign, ct.campaign_id)
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    ok, status_code, payload = await _launch_call_for_document_contact(db, camp, ct)
+    if not ok:
+        raise HTTPException(status_code=status_code, detail=payload["detail"])
+    await db.refresh(ct)
+    payload["contact"] = _ser_document_contact(ct)
+    return payload
+
+
+@router.post("/documents/{campaign_id}/call-all")
+async def call_all_document_contacts(
+    campaign_id: int,
+    body: DocumentBatchCallRequest,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    camp = await db.get(DocumentCampaign, campaign_id)
+    if camp is None:
+        raise HTTPException(status_code=404, detail="Document campaign not found")
+
+    stmt = (
+        select(DocumentContact)
+        .where(DocumentContact.campaign_id == campaign_id)
+        .order_by(DocumentContact.id.asc())
+    )
+    if body.contact_ids:
+        stmt = stmt.where(DocumentContact.id.in_(body.contact_ids))
+    else:
+        stmt = stmt.where(DocumentContact.is_selected.is_(True))
+    if body.only_pending:
+        stmt = stmt.where(DocumentContact.call_status.in_(["pending", "failed", "missed"]))
+
+    contacts = list((await db.execute(stmt.limit(100))).scalars().all())
+    if not contacts:
+        raise HTTPException(status_code=400, detail="No selected/eligible contacts found to call.")
+
+    if body.background and len(contacts) > 1 and body.delay_seconds > 0:
+        existing_task = _DOCUMENT_QUEUE_TASKS.get(campaign_id)
+        if existing_task and not existing_task.done():
+            raise HTTPException(status_code=409, detail="Calling queue is already running for this document.")
+        queued_ids: list[int] = []
+        for ct in contacts:
+            ct.call_status = "queued"
+            queued_ids.append(ct.id)
+        await db.commit()
+        for ct in contacts:
+            await state_store.publish_event(
+                "document_contact_updated",
+                {"campaign_id": campaign_id, "contact_id": ct.id, "call_status": "queued"},
+            )
+        task = asyncio.create_task(
+            _run_document_call_queue(campaign_id, queued_ids, body.delay_seconds),
+            name=f"doc-queue-{campaign_id}",
+        )
+        _DOCUMENT_QUEUE_TASKS[campaign_id] = task
+        return {
+            "mode": "background",
+            "queued_count": len(queued_ids),
+            "campaign_id": campaign_id,
+            "total_attempted": len(queued_ids),
+            "initiated_count": 0,
+        }
+
+    results: list[dict[str, Any]] = []
+    for idx, ct in enumerate(contacts):
+        ok, _, payload = await _launch_call_for_document_contact(db, camp, ct)
+        results.append(
+            {
+                "contact_id": ct.id,
+                "name": ct.name,
+                "phone_number": ct.phone_number,
+                "initiated": ok,
+                "error": None if ok else payload.get("detail"),
+                "call_id": payload.get("call", {}).get("id") if ok else None,
+            }
+        )
+        if idx + 1 < len(contacts) and body.delay_seconds > 0:
+            await asyncio.sleep(body.delay_seconds)
+
+    initiated_count = sum(1 for r in results if r["initiated"])
+    return {
+        "mode": "inline",
+        "total_attempted": len(results),
+        "initiated_count": initiated_count,
+        "failed_count": len(results) - initiated_count,
+        "results": results,
+    }
+
+
+@router.post("/documents/{campaign_id}/stop-calls")
+async def stop_document_call_queue(
+    campaign_id: int,
+    _: AdminUser = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    task = _DOCUMENT_QUEUE_TASKS.pop(campaign_id, None)
+    if task and not task.done():
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    rows = (
+        await db.execute(
+            select(DocumentContact).where(
+                DocumentContact.campaign_id == campaign_id,
+                DocumentContact.call_status == "queued",
+            )
+        )
+    ).scalars().all()
+    for r in rows:
+        r.call_status = "pending"
+    await db.commit()
+    return {"stopped": True, "reverted_to_pending": len(rows)}
 
 
 @router.post("/calls/{call_id}/hangup")

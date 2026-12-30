@@ -121,6 +121,7 @@ class CallSession(Base):
     report_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     related_enquiry_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     related_callback_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    document_contact_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(32), index=True, default="ringing")
     detected_language: Mapped[str] = mapped_column(String(32), default="hinglish")
     recording_consent_announced: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -316,3 +317,53 @@ class AdminUser(Base):
     role: Mapped[str] = mapped_column(String(32), default="admin")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class DocumentCampaign(Base):
+    __tablename__ = "document_campaigns"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(200), default="Uploaded Contact List")
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    mime_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    file_size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    document_summary: Mapped[str] = mapped_column(Text, default="")
+    call_topic: Mapped[str] = mapped_column(Text, default="")
+    extractor_used: Mapped[str] = mapped_column(String(80), default="gemini-vision")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    contacts: Mapped[list["DocumentContact"]] = relationship(
+        back_populates="campaign",
+        cascade="all, delete-orphan",
+        order_by="DocumentContact.id",
+    )
+
+
+class DocumentContact(Base):
+    __tablename__ = "document_campaign_contacts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(
+        ForeignKey("document_campaigns.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), default="")
+    phone_number: Mapped[str] = mapped_column(String(48), index=True)
+    raw_phone: Mapped[str] = mapped_column(String(64), default="")
+    city: Mapped[str] = mapped_column(String(120), default="")
+    topic_or_purpose: Mapped[str] = mapped_column(String(240), default="")
+    extracted_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    call_status: Mapped[str] = mapped_column(String(32), index=True, default="pending")
+    last_call_session_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    last_call_summary: Mapped[str] = mapped_column(Text, default="")
+    last_call_outcome: Mapped[str] = mapped_column(String(64), default="")
+    is_selected: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    campaign: Mapped["DocumentCampaign"] = relationship(back_populates="contacts")

@@ -15,6 +15,7 @@ from app.core.config import get_settings, resolve_store_name
 from app.core.redis_client import state_store
 from app.core.security import verify_plivo_webhook
 from app.db.base import get_db
+from app.services.document_extractor import sync_document_contact_for_session
 from app.db.models import (
     CallbackRequest,
     CallSession,
@@ -232,6 +233,7 @@ async def _save_free_call_outcome(db: AsyncSession, sess: CallSession, report: d
             dist.last_called_at = now
             dist.last_call_status = sess.call_outcome_status
     await db.commit()
+    await sync_document_contact_for_session(db, sess)
     await state_store.publish_event(
         "call_ended",
         {
@@ -802,6 +804,7 @@ async def plivo_outbound_answer_webhook(request: Request, db: AsyncSession = Dep
         if to_num and not sess.customer_phone:
             sess.customer_phone = to_num
         await db.commit()
+        await sync_document_contact_for_session(db, sess)
 
     if _use_free_voice_engine(store):
         company_name = resolve_store_name(store.store_name if store else None, settings.store_name)

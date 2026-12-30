@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.redis_client import state_store
 from app.db.base import AsyncSessionLocal
 from app.db.models import CallSession, CallTranscriptTurn, CustomerEnquiry, Distributor
+from app.services.document_extractor import sync_document_contact_for_session
 from app.services.notifications import (
     dispatch_owner_call_report_json,
     enqueue_and_dispatch_owner_notifications,
@@ -416,6 +417,7 @@ async def finalize_call_session(
                 dist.last_call_status = report_json["call_status"]
 
         await db.commit()
+        await sync_document_contact_for_session(db, session)
         if created_enquiry is not None:
             await db.refresh(created_enquiry)
             await enqueue_and_dispatch_owner_notifications(db, created_enquiry)
